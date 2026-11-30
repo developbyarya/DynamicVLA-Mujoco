@@ -11,6 +11,7 @@ import numpy as np
 import zmq
 
 from sim import ConveyorEnv, DEFAULT_SCANNED_ROOT, PRIMITIVE_KINDS, list_scanned_objects
+from sim_config import DEFAULT_CONFIG_PATH
 from panda_ctrl import PandaController
 
 DT = 0.04  # training control period (25 Hz)
@@ -29,13 +30,30 @@ def main(a):
             print(f"  - {name}")
         return
 
-    env = ConveyorEnv(belt_speed=a.belt_speed, seed=a.seed, scanned_root=a.scanned_root,
-                      objects=a.objects, batch_size=a.batch_size,
-                      collision=a.collision, object_scale=a.object_scale,
-                      n_pool=a.n_pool, spawn_interval=a.spawn_interval)
+    env = ConveyorEnv(
+        belt_speed=a.belt_speed,
+        seed=a.seed,
+        scanned_root=a.scanned_root,
+        objects=a.objects,
+        batch_size=a.batch_size,
+        collision=a.collision,
+        object_scale=a.object_scale,
+        n_pool=a.n_pool,
+        spawn_interval=a.spawn_interval,
+        config=a.config,
+    )
     env.reset()
     env.next_spawn = 1e9  # no objects while the arm moves to the init pose
-    ctrl = PandaController(env.model, env.data)
+    ctrl = PandaController(
+        env.model,
+        env.data,
+        base_body=env.arm_base_body,
+        arm_joints=env.arm_joints,
+        arm_actuators=env.arm_act_names,
+        gripper_actuator=env.grip_act_name,
+        gripper_open_ctrl=env.grip_open_ctrl,
+        gripper_close_ctrl=env.grip_close_ctrl,
+    )
     substeps = int(round(DT / env.model.opt.timestep))
 
     viewer = None
@@ -85,7 +103,7 @@ def main(a):
         obs["observation.state"]["end_effector"] = {
             "pos": pos[None].astype(np.float32), "quat": quat[None].astype(np.float32)}
         for c in a.cams:
-            obs["observation.images.%s" % c] = env.render(c, 480, 360)[None]  # uint8 (1,H,W,3)
+            obs["observation.images.%s" % c] = env.render(c, 480, 360, depth=False)[None]  # uint8 (1,H,W,3)
         obs_sock.send_pyobj(obs)
 
         while act_sock.poll(0):  # keep only the newest action
@@ -113,27 +131,29 @@ def main(a):
 if __name__ == "__main__":
     logging.basicConfig(format="[%(levelname)s] %(asctime)s %(message)s", level=logging.INFO)
     p = argparse.ArgumentParser()
+    p.add_argument("--config", "-c", default=None,
+                   help=f"path to YAML simulation config (.yaml/.yml, default: configs/{DEFAULT_CONFIG_PATH.name})")
     p.add_argument("--task", default="pick up the apple.")
     p.add_argument("--host", default="127.0.0.1")
     p.add_argument("--img_port", type=int, default=3186)
     p.add_argument("--act_port", type=int, default=3188)
     p.add_argument("--duration", type=float, default=30.0, help="simulated seconds")
-    p.add_argument("--belt_speed", type=float, default=0.05)
-    p.add_argument("--spawn_interval", type=float, default=3.0)
+    p.add_argument("--belt_speed", type=float, default=None)
+    p.add_argument("--spawn_interval", type=float, default=None)
     p.add_argument("--spawn_delay", type=float, default=1.0)
-    p.add_argument("--n_pool", type=int, default=3)
-    p.add_argument("--seed", type=int, default=0)
+    p.add_argument("--n_pool", type=int, default=None)
+    p.add_argument("--seed", type=int, default=None)
     p.add_argument("--cams", nargs="+", default=CAMS, help="cameras to stream; must cover the checkpoint's observation.images.* keys")
     p.add_argument("--scanned_root", "--scanned-root", "--scanned", dest="scanned_root", default=None)
     p.add_argument("--object", "--objects", dest="objects", nargs="+", default=None,
                    help="object(s) to spawn: primitive(s) (box, sphere, cylinder, capsule) or scanned model name/substring")
     p.add_argument("--list-objects", "--list_objects", dest="list_objects", action="store_true",
                    help="list available primitive and scanned objects and exit")
-    p.add_argument("--batch_size", "--batch-size", dest="batch_size", default="1,3",
-                   help="objects spawned per batch: 'N' or 'MIN,MAX' (default: 1,3)")
-    p.add_argument("--object_scale", "--object-scale", dest="object_scale", type=float, default=1.0,
-                   help="scale multiplier for spawned objects (e.g. 0.65 so 10 cm cups fit 8 cm gripper)")
-    p.add_argument("--collision", choices=["hull", "submeshes"], default="hull")
+    p.add_argument("--batch_size", "--batch-size", dest="batch_size", default=None,
+                   help="objects spawned per batch: 'N' or 'MIN,MAX'")
+    p.add_argument("--object_scale", "--object-scale", dest="object_scale", type=float, default=None,
+                   help="scale multiplier for spawned objects (e.g. 0.65 so 10 cm cups fit 85 mm gripper)")
+    p.add_argument("--collision", choices=["hull", "submeshes"], default=None)
     p.add_argument("--viewer", action="store_true", help="open the interactive MuJoCo viewer window")
     p.add_argument("--no_realtime", action="store_true", help="debug: don't sleep to 25 Hz wall-clock")
     main(p.parse_args())

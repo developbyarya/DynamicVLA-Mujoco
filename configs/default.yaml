@@ -1,0 +1,210 @@
+# Konfigurasi tunggal terpusat untuk simulasi MuJoCo (konveyor + Panda + Robotiq 2F-85)
+# dan kebijakan VLA (pi0.5 / DynamicVLA).
+#
+# Pemakaian:
+#   python sim.py                                           # viewer interaktif (pakai parameter env di file ini)
+#   python sim.py --demo                                    # gerak demo mengikuti sabuk
+#   python sim.py --config configs/default.yaml             # jalankan VLA policy (default: pi05)
+#   python sim.py --config configs/default.yaml --policy dynamic_vla
+#   python sim.py --config configs/dynamic_vla.yaml
+#   python sim.py --config configs/pi05_droid.yaml
+
+# ==============================================================================
+# 1. Fisika, Konveyor, Objek, Robot, Kamera, Streaming & Viewer (MuJoCo Env)
+# ==============================================================================
+simulation:
+  timestep: 0.002                 # physics timestep (s)
+  gravity: [0.0, 0.0, -9.81]      # vektor gravitasi (m/s^2)
+  integrator: "implicitfast"      # "euler" | "rk4" | "implicit" | "implicitfast"
+  cone: "elliptic"                # "pyramidal" | "elliptic"
+  impratio: 10.0                  # rasio impedansi gesek-normal (disarankan untuk Robotiq 2F-85)
+  seed: 0                         # RNG seed
+  duration: 30.0                  # durasi default mode headless non-policy (s)
+  offwidth: 1280                  # lebar framebuffer renderer offscreen
+  offheight: 720                  # tinggi framebuffer renderer offscreen
+
+conveyor:
+  length: 1.0                     # panjang sabuk pada sumbu X (m)
+  width: 0.5                      # lebar sabuk pada sumbu Y (m)
+  speed: 0.05                     # kecepatan sabuk ke arah +X (m/s)
+  gain: 0.2                       # penguatan tarikan kecepatan objek menuju kecepatan sabuk per step
+  spawn_x_offset: 0.15            # offset spawn dari tepi kiri: start_x = -length/2 + spawn_x_offset (m)
+
+objects:
+  n_pool: 3                       # jumlah maksimum objek aktif sekaligus di pool
+  spawn_interval: 3.0             # jeda detik antar batch spawn
+  batch_size: [1, 3]              # [min, max] jumlah objek per batch
+  scanned_root: ""                # path ke mujoco_scanned_objects (kosong = primitif kecuali nama scan diisi)
+  default_scanned_root: "scanned_objects_mini"
+  objects: []                     # [] = semua primitif, atau daftar primitif / nama model scan
+  n_distinct: 15                  # maks jenis objek scan berbeda di pool
+  max_extent: 0.12                # buang objek scan dengan sisi terpanjang > ini (m)
+  collision: "hull"               # "hull" (cepat) | "submeshes" (V-HACD, akurat)
+  mass: 0.1                       # massa objek scan (kg)
+  primitive_mass: 0.05            # massa objek primitif (kg)
+  scale: 1.0                      # faktor skala ukuran objek (mis. 0.65 agar cangkir 10 cm muat di gripper 85 mm)
+  friction: [0.8, 0.01, 0.001]    # [sliding, torsional, rolling] friction
+
+robot:
+  base_x: 0.0                     # posisi X base lengan (m)
+  base_y_offset: -0.2             # posisi Y base = -conveyor.width/2 + base_y_offset (m)
+  base_z: 0.0                     # posisi Z base lengan (m)
+  base_quat: [0.7071067811865476, 0.0, 0.0, 0.7071067811865476]  # +90 deg Z menghadap sabuk (+Y)
+  gravcomp: true                  # kompensasi gravitasi pada seluruh body lengan & gripper
+  arm:
+    type: "franka_emika_panda"
+    model_xml: "franka_emika_panda/panda_nohand.xml"
+    base_body: "link0"
+    attach_body: "link7"
+    joints: ["joint1", "joint2", "joint3", "joint4", "joint5", "joint6", "joint7"]
+    actuators: ["actuator1", "actuator2", "actuator3", "actuator4", "actuator5", "actuator6", "actuator7"]
+    home_qpos: [0.0, -0.05, 0.0, -2.25, 0.0, 2.20, 0.7853981633974483]
+  gripper:
+    type: "robotiq_2f85"
+    model_xml: "robotiq_2f85/2f85.xml"
+    prefix: "gripper/"
+    mount_pos: [0.0, 0.0, 0.107]                  # offset flange Panda link7 (m)
+    mount_quat: [0.9238795, 0.0, 0.0, 0.3826834]  # +45 deg Z sejajar frame Panda Hand awal
+    exclude_contact_bodies: ["gripper/base_mount"]
+    actuator: "gripper/fingers_actuator"
+    open_ctrl: 0.0                                # 0 = buka penuh (~85 mm) pada Robotiq 2F-85
+    close_ctrl: 255.0                             # 255 = tutup penuh pada Robotiq 2F-85
+    sensor_body: "gripper/base"                   # body tempat site ee/tcp dan wrist_cam dipasang
+    ee_pos: [0.0, 0.0, 0.145]                     # titik tengah pinch end-effector di frame sensor_body (m)
+    tcp_pos: [0.0, 0.0, 0.1486]                   # titik kontrol IK TCP di frame sensor_body (m)
+
+camera:
+  fovy: 73.74                     # vertical FOV (deg), setara 90 deg horizontal FOV pada rasio 4:3
+  depth: false                    # aktifkan output depth RGB-D secara default
+  width: 320                      # lebar render default
+  height: 240                     # tinggi render default
+  wrist:
+    name: "wrist_cam"
+    pos: [0.065, 0.0, 0.0]
+    quat: [0.0, 0.7071068, 0.7071068, 0.0]
+  opst:
+    name: "opst_cam"
+    pos: [1.0, 0.0, 0.6]
+    quat: [0.612372, 0.353553, 0.353553, 0.612372]
+  side:
+    name: "side_cam"
+    pos: [0.5, 1.0, 0.35]
+    quat: [0.0, 0.0, 0.707107, 0.707107]
+  corner:
+    # Kamera sudut ujung konveyor (sweet spot DROID / ZED 2i pada frame base Franka link0):
+    # Posisi & orientasi otomatis mengikuti conveyor.length, conveyor.width, dan robot.base_y_offset.
+    # Default (L=1.0m, W=0.5m, base_y_offset=-0.2m):
+    #   pos=(+0.15, ±0.60, +0.55)m -> target=(+0.50, 0.00, +0.08)m
+    #   pitch~=34.1 deg, yaw~=59.7 deg, roll=0 deg, VFOV=68 deg (HFOV~=100.4 deg @ 16:9)
+    name: "corner_cam"
+    side: "left"                  # "left" (ujung kiri robot, +Y base) | "right" (ujung kanan robot, -Y base)
+    x_offset: -0.05               # offset X dari tepi dekat sabuk (x_near = -base_y_offset = 0.20 -> +0.15 m)
+    y_margin: 0.10                # jarak keluar dari ujung panjang sabuk (±length/2 ± margin -> ±0.60 m)
+    z: 0.55                       # ketinggian kamera Z di atas bidang base (m), rentang ideal 0.40..0.75 m
+    target_x_offset: 0.05         # offset target X dari tengah sabuk (width/2 - base_y_offset = 0.45 -> 0.50 m)
+    target_y: 0.0                 # target Y pusat area kerja (m)
+    target_z: 0.08                # target Z ketinggian objek di atas sabuk (m)
+    fovy: 68.0                    # vertical FOV MuJoCo (deg), meniru ZED 2i (60..70 deg)
+    width: 640                    # aspek rasio 16:9 asli ZED 2i (640x360 atau 320x180)
+    height: 360
+    pos: null                     # null = hitung otomatis dari dimensi konveyor; atau isi [x, y, z] manual
+    quat: null                    # null = look-at 0-deg roll otomatis; atau isi [w, x, y, z] manual
+
+stream:
+  enabled: false                  # jalankan ZeroMQ wrist_cam publisher secara default
+  addr: "tcp://*:5555"            # alamat bind ZeroMQ PUB
+  topic: "wrist_cam"              # topik ZeroMQ PUB
+  fps: 30.0                       # target FPS streaming
+  width: 320                      # lebar frame streaming
+  height: 240                     # tinggi frame streaming
+
+viewer:
+  wrist_cam: false                # mulai viewer terkunci ke sudut pandang wrist_cam
+  lookat: [0.0, -0.15, 0.1]
+  distance: 2.8
+  azimuth: 90.0
+  elevation: -35.0
+
+# ==============================================================================
+# 2. Loop Evaluasi & Debug VLA Policy
+# ==============================================================================
+sim:
+  control_hz: 15                  # Frekuensi kontrol policy (substeps dihitung otomatis dari dt MuJoCo)
+  max_steps: 500                  # Jumlah maksimum control step per episode
+  prompt: "pick up the plastic bottle and put it in the blue bin"
+  image_width: 480                # Resolusi render kamera untuk input VLA (4:3 cocok dengan fovy=73.74 deg)
+  image_height: 360
+  realtime: true                  # Selaraskan pacing loop dengan waktu nyata (override: --no-realtime)
+  debug:
+    save_first_frames: true       # Simpan frame RGB yang masuk ke model untuk sanity check orientasi
+    output_dir: "debug_frames"    # Direktori output untuk frame sanity check
+    log_action_stats: true        # Print shape & nilai state/action di beberapa step pertama
+    log_steps: 5
+
+# ==============================================================================
+# 3. Pemilihan & Konfigurasi Model VLA
+# ==============================================================================
+policy:
+  type: "pi05"                    # Pilihan: "dynamic_vla" | "pi05"
+
+  dynamic_vla:
+    # Seluruh hyperparameter dynamic_vla yang sebelumnya hardcoded di bridge.py & inference.py
+    backend: "zmq"                # "zmq" (bridge ke DynamicVLA/scripts/inference.py atau relay.py) | "local"
+    checkpoint_path: ""           # Path checkpoint lokal (diperlukan saat backend: "local")
+    replan_steps: 5
+    host: "127.0.0.1"
+    img_port: 3186
+    act_port: 3188
+    handshake_delay: 1.0
+    wait_for_action: false
+    rotation: "euler"             # "euler" | "quat" | "rotvec" (untuk backend: "local")
+    use_delta_action: true
+    streaming: false
+    cameras:
+      - "wrist_cam"
+      - "opst_cam"
+    camera_flips:
+      wrist_cam: false
+      opst_cam: false
+    image_width: 480
+    image_height: 360
+    init_pose: [0.465906, 0.0, 0.382970, 0.008583, 0.921765, 0.020404, 0.387116, 1.0]
+    ik_damping: 0.05
+    max_dq: 0.2
+    max_step_delta: null
+    joint_limits: null
+    invert_gripper: false
+
+  pi05:
+    # Konfigurasi OpenPI pi0.5-DROID (serve_policy.py --policy.config=pi05_droid)
+    backend: "openpi_client"               # Terhubung ke OpenPI WebSocket policy server
+    host: "localhost"
+    port: 8000
+    policy_config: "pi05_droid"            # Referensi argumen --policy.config pada OpenPI server
+    checkpoint_dir: "gs://openpi-assets/checkpoints/pi05_droid"
+
+    # Parameter kontrol & mapping sesuai openpi/examples/droid/main.py:
+    # - pi05_droid default menggunakan joint velocity (rad/s, clip [-1, 1]) + gripper position [0=open, 1=closed]
+    # - Jika memakai varian pi05_droid_jointpos, ganti checkpoint_profile: "droid_jointpos" & action_space: "joint_pos"
+    checkpoint_profile: "droid_jointvel"   # "droid_jointvel" (pi05_droid) | "droid_jointpos" | "libero"
+    replan_steps: 8                        # open_loop_horizon default OpenPI DROID (8 step @ 15 Hz ~= 0.53s)
+    action_space: "joint_vel"              # "joint_vel" (pi05_droid) | "joint_pos" | "delta_eef"
+    action_clip: 1.0                       # np.clip(vel, -1, 1) sesuai openpi/examples/droid/main.py
+    vel_scale: 1.0                         # Skala integrasi kecepatan sendi (q_next = q_cur + vel * vel_scale * dt)
+    invert_gripper: false                  # Robotiq 2F-85 sudah selaras dengan DROID (0.0 = open, 1.0 = closed)
+    gripper_range: "unit"                  # Output gripper pi05_droid berada di [0.0, 1.0]
+    gripper_binarize_threshold: 0.5        # > 0.5 -> 1.0 (tutup), <= 0.5 -> 0.0 (buka), sesuai examples/droid/main.py
+    max_step_delta: 0.15                   # Safety guard batas maks perubahan sudut sendi per step (rad)
+    joint_limits: null                     # null = otomatis pakai actuator_ctrlrange MuJoCo (Franka Panda)
+    image_size: [224, 224]                 # resize_with_pad(224, 224) standar OpenPI pi05_droid
+    pad_images: true
+
+    cameras:
+      exterior:
+        sim_key: "corner_cam"              # Pilihan: "corner_cam" (sudut DROID ZED 2i) | "opst_cam" | "side_cam"
+        model_key: "observation/exterior_image_1_left"
+        flip_vertical: false
+      wrist:
+        sim_key: "wrist_cam"               # Kamera pergelangan aktual di sim.py
+        model_key: "observation/wrist_image_left"
+        flip_vertical: false

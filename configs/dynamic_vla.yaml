@@ -1,0 +1,10 @@
+# Override preset untuk menjalankan DynamicVLA (25 Hz, kompatibel dengan bridge.py / inference.py).
+extends: "default.yaml"
+
+sim:
+  control_hz: 25
+  max_steps: 750
+  prompt: "pick up the apple."
+
+policy:
+  type: "dynamic_vla"

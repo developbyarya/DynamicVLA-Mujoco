@@ -1,0 +1,31 @@
+# Preset OpenPI pi0.5-DROID (server: uv run scripts/serve_policy.py --env=DROID
+# atau uv run scripts/serve_policy.py policy:checkpoint --policy.config=pi05_droid --policy.dir=gs://openpi-assets/checkpoints/pi05_droid)
+extends: "default.yaml"
+
+sim:
+  control_hz: 15
+
+policy:
+  type: "pi05"
+  pi05:
+    backend: "openpi_client"
+    host: "localhost"
+    port: 8000
+    policy_config: "pi05_droid"
+    checkpoint_dir: "gs://openpi-assets/checkpoints/pi05_droid"
+    checkpoint_profile: "droid_jointvel"
+    action_space: "joint_vel"
+    replan_steps: 8
+    action_clip: 1.0
+    gripper_range: "unit"
+    gripper_binarize_threshold: 0.5
+    invert_gripper: false
+    cameras:
+      exterior:
+        sim_key: "corner_cam"              # "corner_cam" (DROID ZED 2i) | "opst_cam" | "side_cam"
+        model_key: "observation/exterior_image_1_left"
+        flip_vertical: false
+      wrist:
+        sim_key: "wrist_cam"
+        model_key: "observation/wrist_image_left"
+        flip_vertical: false
