@@ -1,0 +1,79 @@
+# LeRobot v2.1 Data Collection Configuration
+#
+# Utilizes `sim.py` (`ConveyorEnv`) directly with the 3-stage grasping pipeline:
+#   1. Unified Offline Antipodal Sampling on the raw object mesh
+#   2. Sim-in-the-Loop Verification (Floating Robotiq 2F-85 Gripper)
+#   3. Privileged Conveyor Rollout with Visual Domain Randomization
+#
+# All simulation ticks run synchronously in lock-step (simulation timestep only
+# advances after planning, IK, rendering, and telemetry processing complete),
+# then export synchronized videos, observations, states, and actions at `fps`.
+
+sim_config: "../configs/default.yaml"
+output_dir: "lerobot_output"
+grasp_cache_dir: "grasp_cache"
+
+collection:
+  episodes: 10                    # Number of verified successful episodes to collect
+  fps: 30                         # Output video & state/action recording FPS (controllable variable)
+  seed: 0                         # Base deterministic RNG seed
+  max_attempts_per_episode: 5     # Retries per episode if clutter/dynamics cause a miss
+  video_codec: "h264"             # "h264" (libx264, universal) | "av1" (libsvtav1)
+  overwrite: false                # Overwrite existing output_dir if present
+  cameras:
+    - "wrist_cam"
+    - "corner_cam"
+
+environment:
+  n_pool: 3                       # Min pool size on conveyor (auto-expanded if needed to hold target objects; belt length/width untouched)
+  belt_speed: null                # null = keep configs/default.yaml (0.05 m/s)
+  spawn_interval: 3.0
+  batch_size: [1, 2]
+  scanned_root: "scanned_objects_mini"
+  objects: []                     # [] / null = default ALL objects in scanned_root; or specific target object name(s)/substrings to pick/grasp+lift
+  include_distractors: true       # Keep non-target objects on the belt as clutter while ONLY picking the target object (disable via --no-distractors)
+  object_scale: 0.85              # Scales raw meshes so cups/bowls/bottles fit cleanly in 85mm gripper
+  object_mass: 0.1
+  collision: "submeshes"          # "submeshes" (V-HACD concave fidelity) | "hull"
+
+antipodal_sampling:
+  n_surface_seeds: 360
+  rays_per_seed: 3
+  friction_coeff: 0.45
+  min_width: 0.0015
+  max_width: 0.078
+  n_approach_angles: 8
+  max_candidates: 36
+
+floating_gripper_verification:
+  pregrasp_offset: 0.055
+  approach_steps: 75
+  close_steps: 190
+  shake_steps: 240
+  lift_height: 0.08
+  shake_amplitude: 0.022
+  force_reverify: false
+
+domain_randomization:
+  enabled: true
+  randomize_lighting: true
+  randomize_surfaces: true
+  randomize_materials: true
+  randomize_cameras: true
+  photometric_aug: true
+  sensor_noise_std: 1.5
+
+rollout:
+  place_mode: false               # true (--place): direct-IK pick-and-place into the blue box in sim.py
+  episode_duration: null          # Optional multi-object stop condition: run episode for N sim seconds
+  object_count: null              # Optional multi-object stop condition: run until N objects pass (picked/placed + despawned)
+  max_episode_seconds: 18.0
+  max_wait_seconds: 7.0
+  lead_in_seconds: 0.35
+  pregrasp_offset: 0.095
+  lift_height: 0.23
+  close_duration: 0.45
+  hold_duration: 0.40
+  place_hover_clearance: 0.14
+  place_drop_height_above_floor: 0.085
+  place_release_duration: 0.30

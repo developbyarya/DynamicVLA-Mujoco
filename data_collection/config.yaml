@@ -1,0 +1,73 @@
+# Wrist Camera RGB-D Data Collection Configuration
+#
+# Leverages `sim.py`'s ConveyorEnv directly.
+# Conveyor `length` and `width` are strictly inherited from `sim_config`
+# (`configs/default.yaml`) and cannot be modified here.
+
+# Path to the base sim.py configuration file (relative to this file or project root)
+sim_config: "../configs/default.yaml"
+
+# Output directory for collected episodes (relative to this file if not absolute)
+output_dir: "output"
+
+collection:
+  episodes_per_setting: 2         # Number of episodes (unique RNG seeds) per object_counts entry
+  duration: 20.0                  # Recorded simulation duration per episode (seconds)
+  warmup_seconds: 0.0             # Optional simulation warmup before recording starts (seconds)
+  fps: 30.0                       # Target wrist_cam video frame rate (deterministic sim time)
+  seed: 0                         # Base RNG seed (incremented deterministically across episodes)
+  skip_existing: false            # Skip episode folders that already contain metadata.json
+
+camera:
+  # wrist_cam resolution (null = use sim_config camera.width / camera.height, default 320x240)
+  width: 320
+  height: 240
+  # Metric depth encoding:
+  #   - "mkv"  : lossless 16-bit FFV1 video (`depth.mkv`, uint16 * depth_scale = meters)
+  #   - "npz"  : compressed NumPy archive (`depth.npz`, float32 meters)
+  #   - "png"  : lossless 16-bit PNG sequence (`depth_png/000000.png`, uint16 * depth_scale = meters)
+  #   - "both" : saves both `depth.mkv` and `depth.npz`
+  depth_format: "mkv"
+  depth_scale: 0.001              # Meters per uint16 unit (0.001 = 1 mm precision, range 0..65.535 m)
+  save_depth_vis: true            # Also save a playable 8-bit depth visualization video (`depth_vis.mp4`)
+  depth_min_m: 0.05               # Near clip distance for `depth_vis.mp4` (meters)
+  depth_max_m: 0.85               # Far clip distance for `depth_vis.mp4` (meters; depth.mkv is full-range)
+  depth_vis_colormap: "gray"      # "gray" | "turbo" | "inferno" | "viridis" | "jet"
+  save_segmentation: true         # Save lossless per-pixel segmentation masks (`seg.mkv` / `seg.npz` / `seg_png/`)
+  save_seg_vis: true              # Save colorized segmentation visualization video (`seg_vis.mp4`)
+  strip_gripper_from_depth: true  # Zero out robot/gripper pixels (label=1) in saved depth maps
+  save_side_by_side: false        # Optional horizontal [RGB | Depth Vis | Seg Vis] preview (`rgbd_preview.mp4`)
+
+robot:
+  # Arm motion during data collection:
+  #   - "home"         : stationary at arm_home looking down over the conveyor belt
+  #   - "demo"         : sweeps along the belt with gripper open/close (sim.demo_targets)
+  #   - "sweep"        : sweeps along the belt while keeping gripper open
+  #   - "random_hover" : smooth seeded sinusoidal wrist motion above the belt (gripper open)
+  motion: "home"
+
+env_overrides:
+  # NOTE: conveyor.length and conveyor.width are locked to `sim_config` and are NOT overridable.
+  belt_speed: null                # null = keep sim_config (0.05 m/s)
+  spawn_interval: null            # null = keep sim_config (3.0 s)
+  batch_size: null                # null = keep sim_config ([1, 3])
+  objects: null                   # null = primitives; or e.g. ["box", "cylinder"] or scanned model names
+  scanned_root: null              # null = default; or path to mujoco_scanned_objects
+  n_distinct: null                # null = keep sim_config (15)
+  max_extent: null                # null = keep sim_config (0.12 m)
+  object_scale: null              # null = keep sim_config (1.0)
+  object_mass: null               # null = keep sim_config (0.1 kg)
+  collision: null                 # null = keep sim_config ("hull")
+
+# Different maximum simultaneous object settings (`n_pool` in ConveyorEnv).
+# Each entry can be either an integer (max_objects) or a mapping with optional
+# per-setting overrides: max_objects, name, episodes, duration, warmup_seconds,
+# batch_size, spawn_interval, belt_speed, objects, object_scale.
+object_counts:
+  - max_objects: 1
+  - max_objects: 3
+  - max_objects: 5
+  - max_objects: 10
+    # Optional example for denser spawning on higher object counts:
+    # batch_size: [2, 4]
+    # spawn_interval: 2.0

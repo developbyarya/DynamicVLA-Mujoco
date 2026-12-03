@@ -30,6 +30,13 @@ conveyor:
   gain: 0.2                       # penguatan tarikan kecepatan objek menuju kecepatan sabuk per step
   spawn_x_offset: 0.15            # offset spawn dari tepi kiri: start_x = -length/2 + spawn_x_offset (m)
 
+place_box:
+  enabled: true                   # kotak penampung terbuka (blue bin) di samping robot untuk pick-and-place
+  pos: [0.38, -0.40, 0.0]         # pusat permukaan dalam lantai kotak pada koordinat dunia (m)
+  size: [0.11, 0.10, 0.08]        # [half_x, half_y, wall_height] (m)
+  wall_thickness: 0.01            # ketebalan dinding & alas kotak (m)
+  rgba: [0.16, 0.36, 0.68, 1.0]   # warna kotak biru
+
 objects:
   n_pool: 3                       # jumlah maksimum objek aktif sekaligus di pool
   spawn_interval: 3.0             # jeda detik antar batch spawn

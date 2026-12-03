@@ -131,6 +131,7 @@ class ConveyorEnv:
         object_mass=None,       # massa tiap objek scan (kg)
         object_scale=None,      # faktor skala ukuran objek (mis. 0.65 agar cangkir 10 cm muat di gripper 85 mm)
         depth=None,             # aktifkan data depth / RGB-D pada kamera
+        place_box=None,         # aktifkan kotak penampung (blue bin) untuk pick-and-place; None = ikut config
         config=None,            # path ke file config YAML (.yaml/.yml) atau dict; None = configs/default.yaml
     ):
         cfg, config_dir = load_config(config)
@@ -139,6 +140,7 @@ class ConveyorEnv:
 
         sim_cfg = cfg["simulation"]
         conv_cfg = cfg["conveyor"]
+        box_cfg = cfg.get("place_box") or {}
         obj_cfg = cfg["objects"]
         robot_cfg = cfg["robot"]
         arm_cfg = robot_cfg["arm"]
@@ -165,6 +167,13 @@ class ConveyorEnv:
         spawn_x_offset = float(conv_cfg["spawn_x_offset"])
         self.start_x = -self.belt_length / 2 + spawn_x_offset
         self.end_x = self.belt_length / 2       # objek dihapus saat pusatnya melewati ini
+
+        # Placement box (open-top blue bin beside the robot for pick-and-place)
+        self.place_box_enabled = bool(box_cfg.get("enabled", True) if place_box is None else place_box)
+        self.place_box_pos = np.array(box_cfg.get("pos", [0.38, -0.40, 0.0]), dtype=np.float64)
+        self.place_box_size = np.array(box_cfg.get("size", [0.11, 0.10, 0.08]), dtype=np.float64)
+        self.place_box_wall_thickness = float(box_cfg.get("wall_thickness", 0.01))
+        self.place_box_rgba = [float(v) for v in box_cfg.get("rgba", [0.16, 0.36, 0.68, 1.0])]
 
         # Object spawning parameters
         self.n_pool = int(obj_cfg["n_pool"] if n_pool is None else n_pool)
@@ -313,6 +322,8 @@ class ConveyorEnv:
         self._render_opt.sitegroup[:] = 0
 
         self.active = np.zeros(self.n_pool, dtype=bool)
+        self.slot_spawn_id = np.zeros(self.n_pool, dtype=np.int64)
+        self._next_spawn_uid = 0
         self.n_spawned = 0
         self.n_despawned = 0
         self.next_spawn = 0.0
@@ -455,6 +466,32 @@ class ConveyorEnv:
                 f'friction="{fric_str}" mass="{self.primitive_mass:g}"/>'
                 f"</body>"
             )
+        place_box_xml = ""
+        if self.place_box_enabled:
+            bx, by, bz = [float(v) for v in self.place_box_pos]
+            hx, hy, wh = [float(v) for v in self.place_box_size]
+            wt = max(0.004, float(self.place_box_wall_thickness))
+            box_rgba = " ".join(f"{v:.3f}" for v in self.place_box_rgba)
+            stand_rgba = "0.28 0.30 0.34 1"
+            stand_h = max(0.01, (bz - wt) - (-0.30))
+            stand_cz = -0.30 + 0.5 * stand_h
+            wall_cz = bz + 0.5 * wh
+            inner_hx = max(0.01, hx - wt)
+            place_box_xml = (
+                f'\n    <geom name="place_box_stand" type="box" pos="{bx:.4f} {by:.4f} {stand_cz:.4f}" '
+                f'size="{hx * 0.85:.4f} {hy * 0.85:.4f} {0.5 * stand_h:.4f}" rgba="{stand_rgba}"/>'
+                f'\n    <geom name="place_box_bottom" type="box" pos="{bx:.4f} {by:.4f} {bz - 0.5 * wt:.4f}" '
+                f'size="{hx:.4f} {hy:.4f} {0.5 * wt:.4f}" rgba="{box_rgba}" friction="1.0 0.02 0.002"/>'
+                f'\n    <geom name="place_box_wall_px" type="box" pos="{bx + hx - 0.5 * wt:.4f} {by:.4f} {wall_cz:.4f}" '
+                f'size="{0.5 * wt:.4f} {hy:.4f} {0.5 * wh:.4f}" rgba="{box_rgba}" friction="0.8 0.01 0.001"/>'
+                f'\n    <geom name="place_box_wall_nx" type="box" pos="{bx - hx + 0.5 * wt:.4f} {by:.4f} {wall_cz:.4f}" '
+                f'size="{0.5 * wt:.4f} {hy:.4f} {0.5 * wh:.4f}" rgba="{box_rgba}" friction="0.8 0.01 0.001"/>'
+                f'\n    <geom name="place_box_wall_py" type="box" pos="{bx:.4f} {by + hy - 0.5 * wt:.4f} {wall_cz:.4f}" '
+                f'size="{inner_hx:.4f} {0.5 * wt:.4f} {0.5 * wh:.4f}" rgba="{box_rgba}" friction="0.8 0.01 0.001"/>'
+                f'\n    <geom name="place_box_wall_ny" type="box" pos="{bx:.4f} {by - hy + 0.5 * wt:.4f} {wall_cz:.4f}" '
+                f'size="{inner_hx:.4f} {0.5 * wt:.4f} {0.5 * wh:.4f}" rgba="{box_rgba}" friction="0.8 0.01 0.001"/>'
+                f'\n    <site name="place_target" pos="{bx:.4f} {by:.4f} {bz + 0.03:.4f}" size="0.01" rgba="0.2 0.8 1 0.5" group="4"/>'
+            )
         return f"""
 <mujoco model="conveyor">
   <compiler angle="radian"/>
@@ -468,7 +505,7 @@ class ConveyorEnv:
           friction="1.0 0.01 0.001"/>
     <geom name="rail_l" type="box" pos="0 {W/2 + 0.01} 0.03" size="{L/2} 0.01 0.05" rgba="0.6 0.6 0.6 1"/>
     <geom name="rail_r" type="box" pos="0 {-W/2 - 0.01} 0.03" size="{L/2} 0.01 0.05" rgba="0.6 0.6 0.6 1"/>
-    <geom name="pedestal" type="cylinder" pos="{self.arm_base_x} {self.arm_base_y} -0.15" size="0.07 0.15" rgba="0.3 0.3 0.35 1"/>
+    <geom name="pedestal" type="cylinder" pos="{self.arm_base_x} {self.arm_base_y} -0.15" size="0.07 0.15" rgba="0.3 0.3 0.35 1"/>{place_box_xml}
     {''.join(objs)}
   </worldbody>
 </mujoco>"""
@@ -495,9 +532,49 @@ class ConveyorEnv:
         self.data.qpos[q:q + 7] = np.concatenate([pos, quat])
         self.data.qvel[v:v + 6] = 0.0
         self.active[i] = True
+        self._next_spawn_uid += 1
+        self.slot_spawn_id[i] = self._next_spawn_uid
+
+    def is_in_place_box(self, x, y, z, margin=0.01):
+        """Return True if world point `(x, y, z)` lies inside the open-top placement box."""
+        if not self.place_box_enabled:
+            return False
+        bx, by, bz = self.place_box_pos
+        hx, hy, wh = self.place_box_size
+        return bool(
+            abs(float(x) - bx) <= (hx + margin)
+            and abs(float(y) - by) <= (hy + margin)
+            and (bz - 0.03) <= float(z) <= (bz + wh + 0.15)
+        )
+
+    def get_place_box_pose(self):
+        """Return geometry dictionary of the placement box in world coordinates."""
+        bx, by, bz = [float(v) for v in self.place_box_pos]
+        hx, hy, wh = [float(v) for v in self.place_box_size]
+        wt = float(self.place_box_wall_thickness)
+        return {
+            "enabled": bool(self.place_box_enabled),
+            "center": np.array([bx, by, bz], dtype=np.float64),
+            "half_size": np.array([hx, hy, wh], dtype=np.float64),
+            "inner_half_xy": np.array([max(0.01, hx - wt), max(0.01, hy - wt)], dtype=np.float64),
+            "floor_z": bz,
+            "top_z": bz + wh,
+            "drop_pos": np.array([bx, by, bz + wh + 0.06], dtype=np.float64),
+        }
 
     def _spawn_batch(self):
         free = np.flatnonzero(~self.active)
+        if len(free) == 0 and self.place_box_enabled:
+            # Recycle the oldest object already settled inside the placement box only when
+            # at least 2 objects have accumulated in the box and the pool is completely full
+            in_box_slots = [
+                i for i in range(self.n_pool)
+                if self.active[i] and self.is_in_place_box(*self.data.qpos[self.qadr[i]:self.qadr[i] + 3])
+            ]
+            if len(in_box_slots) >= 2:
+                oldest = min(in_box_slots, key=lambda idx: int(self.slot_spawn_id[idx]))
+                self._deactivate(oldest)
+                free = np.array([oldest], dtype=np.intp)
         lo, hi = self.batch_size
         n = min(int(self.rng.integers(lo, hi + 1)), len(free))
         for k, i in enumerate(free[:n]):
@@ -515,6 +592,8 @@ class ConveyorEnv:
         mujoco.mj_resetData(self.model, self.data)
         for i in range(self.n_pool):
             self._deactivate(i)
+        self.slot_spawn_id[:] = 0
+        self._next_spawn_uid = 0
         self.n_spawned = self.n_despawned = 0
         self.next_spawn = 0.0
         for adr, q in zip(self.arm_qadr, self.arm_home):
@@ -755,6 +834,13 @@ class ConveyorEnv:
             self._spawn_batch()
             self.next_spawn += self.spawn_interval
 
+        y_despawn_lim = self.belt_width
+        if self.place_box_enabled:
+            y_despawn_lim = max(
+                y_despawn_lim,
+                abs(float(self.place_box_pos[1])) + float(self.place_box_size[1]) + 0.12,
+            )
+
         for i in range(self.n_pool):
             q, v = self.qadr[i], self.vadr[i]
             if not self.active[i]:
@@ -763,11 +849,16 @@ class ConveyorEnv:
                 d.qvel[v:v + 6] = 0.0
                 continue
             x, y, z = d.qpos[q:q + 3]
-            if x > self.end_x or z < -0.2 or abs(y) > self.belt_width:   # sampai ujung / jatuh
+            if self.is_in_place_box(x, y, z):
+                # Objek yang sudah ditempatkan di kotak tidak didorong sabuk dan tidak didespawn
+                continue
+            if x > self.end_x or z < -0.2 or abs(y) > y_despawn_lim:   # sampai ujung / jatuh
                 self._deactivate(i)
                 self.n_despawned += 1
                 continue
-            d.qvel[v] += self.belt_gain * (self.belt_speed - d.qvel[v])  # efek sabuk
+            # Terapkan kecepatan sabuk hanya saat objek berada di area sabuk konveyor
+            if abs(y) <= self.belt_width / 2 + 0.03 and z <= 0.18:
+                d.qvel[v] += self.belt_gain * (self.belt_speed - d.qvel[v])  # efek sabuk
 
         mujoco.mj_step(self.model, d)
         return {

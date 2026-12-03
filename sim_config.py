@@ -26,6 +26,13 @@ DEFAULT_CONFIG = {
         "gain": 0.2,
         "spawn_x_offset": 0.15,
     },
+    "place_box": {
+        "enabled": True,
+        "pos": [0.38, -0.40, 0.0],
+        "size": [0.11, 0.10, 0.08],
+        "wall_thickness": 0.01,
+        "rgba": [0.16, 0.36, 0.68, 1.0],
+    },
     "objects": {
         "n_pool": 3,
         "spawn_interval": 3.0,
