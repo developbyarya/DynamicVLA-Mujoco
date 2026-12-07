@@ -354,6 +354,7 @@ pip_install -c "${CONSTRAINTS_FILE}" \
     "trimesh" \
     "coacd" \
     "fast-simplification" \
+    "scikit-image" \
     "rtree" \
     "scipy" \
     "PyYAML>=6.0" \
@@ -370,6 +371,7 @@ pip_install -c "${CONSTRAINTS_FILE}" \
     "trimesh" \
     "coacd" \
     "fast-simplification" \
+    "scikit-image" \
     "rtree" \
     "scipy" \
     "PyYAML>=6.0" \

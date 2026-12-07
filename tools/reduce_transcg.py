@@ -55,6 +55,36 @@ def _inspect_mesh(mesh: Any) -> dict[str, Any]:
     }
 
 
+def _repair_watertight_voxel(mesh: Any, target_faces: int = 8000) -> Any:
+    """Perbaiki mesh scan non-manifold menjadi shell 2-manifold 100% watertight via voxel marching cubes."""
+    import trimesh
+    from scipy.ndimage import binary_closing, gaussian_filter
+    from skimage.measure import marching_cubes
+
+    area = max(float(mesh.area), 1e-4)
+    # Estimasi pitch agar jumlah segitiga marching cubes dekat dengan target_faces (sekitar 8k-14k)
+    est_pitch = float(np.sqrt(area / max(float(target_faces) * 0.45, 1000.0)))
+    pitch = float(np.clip(est_pitch, 0.0022, 0.0045))
+
+    vg = mesh.voxelized(pitch=pitch)
+    mat = binary_closing(vg.matrix, iterations=1)
+    pad = np.pad(mat.astype(np.float32), 2, mode="constant", constant_values=0.0)
+    smooth = gaussian_filter(pad, sigma=0.8)
+    verts, faces, _, _ = marching_cubes(smooth, level=0.45, spacing=(pitch, pitch, pitch))
+    origin = vg.transform[:3, 3] - 2.0 * pitch
+    verts = verts + origin[None, :]
+
+    rep = trimesh.Trimesh(vertices=verts, faces=faces, process=True)
+    comps = rep.split(only_watertight=False)
+    if comps:
+        comps.sort(key=lambda c: len(c.faces), reverse=True)
+        rep = comps[0]
+    trimesh.repair.fix_normals(rep)
+    if rep.is_watertight and rep.volume < 0:
+        rep.invert()
+    return rep
+
+
 def _simplify_mesh(mesh: Any, target_faces: int) -> Any:
     import trimesh
 
@@ -62,6 +92,7 @@ def _simplify_mesh(mesh: Any, target_faces: int) -> Any:
     if target_faces <= 0 or n_faces <= target_faces:
         return mesh
 
+    was_watertight = bool(mesh.is_watertight and mesh.is_volume)
     reduction = 1.0 - (float(target_faces) / float(n_faces))
     reduction = float(np.clip(reduction, 0.01, 0.995))
 
@@ -72,7 +103,7 @@ def _simplify_mesh(mesh: Any, target_faces: int) -> Any:
             np.asarray(mesh.vertices, dtype=np.float32),
             np.asarray(mesh.faces, dtype=np.int32),
             target_reduction=reduction,
-            agg=7,
+            agg=5,
         )
         simplified = trimesh.Trimesh(vertices=v_out, faces=f_out, process=True)
     except Exception:
@@ -83,6 +114,12 @@ def _simplify_mesh(mesh: Any, target_faces: int) -> Any:
     if not simplified.is_watertight:
         trimesh.repair.fill_holes(simplified)
         trimesh.repair.fix_normals(simplified)
+    if simplified.is_watertight and simplified.volume < 0:
+        simplified.invert()
+
+    # Jangan biarkan penyederhanaan merusak mesh yang sudah watertight
+    if was_watertight and not (simplified.is_watertight and simplified.is_volume):
+        return mesh
     return simplified
 
 
@@ -209,6 +246,9 @@ def reduce_objects(
                 if not mesh.is_watertight:
                     trimesh.repair.fill_holes(mesh)
                     trimesh.repair.fix_normals(mesh)
+                if not (mesh.is_watertight and mesh.is_volume):
+                    print(f"[transcg] {name}: memperbaiki topologi non-manifold menjadi watertight via voxel remesh ...")
+                    mesh = _repair_watertight_voxel(mesh, target_faces=target_faces)
 
                 mesh = _simplify_mesh(mesh, target_faces=target_faces)
                 offset = _center_mesh_bottom_at_origin(mesh)

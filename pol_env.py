@@ -501,10 +501,26 @@ class PolSimEnv(ConveyorEnv):
 
         if settle:
             ws = self.exp_cfg_raw.get("workspace") or {}
-            settle_s = float(ws.get("settle_seconds", 0.50))
-            n_settle = max(1, int(round(settle_s / self.timestep)))
-            for _ in range(n_settle):
+            min_settle_s = float(ws.get("settle_seconds", 0.50))
+            max_settle_s = float(ws.get("max_settle_seconds", 2.50))
+            n_min = max(1, int(round(min_settle_s / self.timestep)))
+            n_max = max(n_min, int(round(max_settle_s / self.timestep)))
+            v = self.vadr[0]
+            calm_steps = 0
+            for step_k in range(n_max):
                 self.step_physics_only()
+                if step_k >= n_min:
+                    lin_v = float(np.linalg.norm(self.data.qvel[v : v + 3]))
+                    ang_v = float(np.linalg.norm(self.data.qvel[v + 3 : v + 6]))
+                    if lin_v < 0.005 and ang_v < 0.05:
+                        calm_steps += 1
+                        if calm_steps >= 50:
+                            break
+                    else:
+                        calm_steps = 0
+            # Pastikan kecepatan sisa kecil benar-benar nol saat t=0 episode
+            self.data.qvel[v : v + 6] = 0.0
+            mujoco.mj_forward(self.model, self.data)
 
         final_pos, final_quat = self.get_object_pose()
         return {

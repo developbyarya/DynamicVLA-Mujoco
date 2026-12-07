@@ -345,6 +345,7 @@ def build_rclone_command(
         "--low-level-retries", "10",
         "--stats-one-line",
         "--stats", "15s",
+        "--stats-log-level", "NOTICE",
     ]
     if cfg.credentials:
         cmd.extend(["--config", cfg.credentials])

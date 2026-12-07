@@ -199,6 +199,7 @@ def collect_lerobot_dataset(
     preview: bool = False,
     gl_backend: str = "auto",
     drive_upload: dict[str, Any] | Any | None = None,
+    hf_upload: dict[str, Any] | Any | None = None,
 ) -> dict[str, Any]:
     """Run the complete 3-stage grasping + LeRobot v2.1 data collection pipeline."""
     _configure_gl_backend(gl_backend)
@@ -215,6 +216,12 @@ def collect_lerobot_dataset(
         upload_to_drive,
         validate_drive_ready,
     )
+    from data_collection.hf_uploader import (
+        HFUploadConfig,
+        resolve_hf_upload_config,
+        upload_to_hf,
+        validate_hf_ready,
+    )
     from data_collection.floating_gripper_verifier import VerifierConfig, build_or_load_grasp_bank
     from data_collection.lerobot_writer import LeRobotDatasetWriter, write_preview_inspection
     from data_collection.mesh_utils import extract_env_object_meshes
@@ -229,6 +236,7 @@ def collect_lerobot_dataset(
     vdr_cfg_raw = dict(raw_cfg.get("domain_randomization") or {})
     roll_cfg_raw = dict(raw_cfg.get("rollout") or {})
     drive_cfg_raw = dict(raw_cfg.get("drive_upload") or {})
+    hf_cfg_raw = dict(raw_cfg.get("hf_upload") or {})
 
     if isinstance(drive_upload, DriveUploadConfig):
         resolved_drive_cfg = drive_upload
@@ -240,6 +248,16 @@ def collect_lerobot_dataset(
         )
     if resolved_drive_cfg.enabled:
         validate_drive_ready(resolved_drive_cfg)
+
+    if isinstance(hf_upload, HFUploadConfig):
+        resolved_hf_cfg = hf_upload
+    else:
+        resolved_hf_cfg = resolve_hf_upload_config(
+            yaml_cfg=hf_cfg_raw,
+            cli_overrides=dict(hf_upload) if isinstance(hf_upload, dict) else None,
+        )
+    if resolved_hf_cfg.enabled:
+        validate_hf_ready(resolved_hf_cfg)
 
     # Resolve base sim.py configuration (conveyor dimensions strictly preserved)
     sim_cfg_ref = sim_config_path or raw_cfg.get("sim_config")
@@ -636,6 +654,9 @@ def collect_lerobot_dataset(
         drive_upload_result: dict[str, Any] | None = None
         if resolved_drive_cfg.enabled:
             drive_upload_result = upload_to_drive(resolved_out_dir, resolved_drive_cfg)
+        hf_upload_result: dict[str, Any] | None = None
+        if resolved_hf_cfg.enabled:
+            hf_upload_result = upload_to_hf(resolved_out_dir, resolved_hf_cfg)
         elapsed = time.perf_counter() - t_wall_start
         print(
             f"[lerobot] Finished in {elapsed:.1f}s | saved {info['total_episodes']} episode(s), "
@@ -657,6 +678,7 @@ def collect_lerobot_dataset(
             "grasp_banks": bank_stats_by_name,
             "preview_artifacts": preview_artifacts,
             "drive_upload": drive_upload_result,
+            "hf_upload": hf_upload_result,
             "elapsed_seconds": float(elapsed),
         }
     finally:
@@ -750,13 +772,16 @@ def _build_arg_parser() -> argparse.ArgumentParser:
         help="MuJoCo OpenGL backend for offscreen rendering",
     )
     from data_collection.drive_uploader import add_drive_upload_args
+    from data_collection.hf_uploader import add_hf_upload_args
 
     add_drive_upload_args(p)
+    add_hf_upload_args(p)
     return p
 
 
 def main(argv: list[str] | None = None) -> int:
     from data_collection.drive_uploader import extract_drive_cli_overrides
+    from data_collection.hf_uploader import extract_hf_cli_overrides
 
     parser = _build_arg_parser()
     args = parser.parse_args(argv)
@@ -786,6 +811,7 @@ def main(argv: list[str] | None = None) -> int:
         preview=bool(args.preview),
         gl_backend=args.gl_backend,
         drive_upload=extract_drive_cli_overrides(args),
+        hf_upload=extract_hf_cli_overrides(args),
     )
     return 0
 

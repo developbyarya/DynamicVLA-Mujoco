@@ -6,10 +6,10 @@ task_text: "pick up the object"     # Teks generik sama untuk semua episode (TID
 # Daftar mesh objek (2 mesh dari TransCG hasil tools/reduce_transcg.py)
 # Setelah menjalankan tools/reduce_transcg.py pada transcg-info.zip, isi path folder model di bawah.
 meshes:
-  - name: "bottle"
-    dir: "assets/transcg_mini/bottle"
-  - name: "cup"
-    dir: "assets/transcg_mini/cup"
+  - name: "2-bottle3"
+    dir: "assets/transcg_mini/2-bottle3"
+  - name: "38-glass5"
+    dir: "assets/transcg_mini/38-glass5"
 
 # Objek kontrol opsional dari Google Scanned Objects (matte saja)
 optional_control_meshes: []

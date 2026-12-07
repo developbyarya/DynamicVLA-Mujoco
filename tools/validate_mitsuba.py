@@ -139,14 +139,15 @@ def _render_mitsuba_stokes(
     s1 = _to_lum(channels["S1"])
     s2 = _to_lum(channels["S2"])
     dolp = np.clip(np.sqrt(s1**2 + s2**2) / np.maximum(s0, 1e-6), 0.0, 1.0)
-    aolp = 0.5 * np.arctan2(s2, s1) % np.pi
+    # Konversi frame Stokes Mitsuba (+Y ke atas) ke frame citra pol_proxy (+v ke bawah): S2 -> -S2
+    aolp = 0.5 * np.arctan2(-s2, s1) % np.pi
     return s0, dolp, aolp
 
 
 def run_validation(
-    mesh_dir: Path,
+    mesh_dirs: list[Path],
     *,
-    n_frames: int = 20,
+    n_frames: int = 24,
     hdri_path: Path | None = None,
     spp: int = 128,
     report_path: Path = PROJECT_ROOT / "reports" / "proxy_vs_mitsuba.md",
@@ -162,82 +163,128 @@ def run_validation(
     mi.set_variant(variant)
     print(f"[mitsuba] Menggunakan varian: {variant}")
 
-    env = PolSimEnv(mesh_dir=mesh_dir, material="matte")
     mats = ["matte", "metal", "glass"]
     mat_id_map = {"matte": MAT_MATTE, "metal": MAT_METAL, "glass": MAT_GLASS}
-    polar_cam_id = mujoco.mj_name2id(env.model, mujoco.mjtObj.mjOBJ_CAMERA, env.pol_cam_names["polar"])
-    fovy = float(env.model.cam_fovy[polar_cam_id])
-    mesh_obj = (mesh_dir / "model.obj").resolve()
-
     per_mat_dolp: dict[str, list[float]] = {m: [] for m in mats}
     per_mat_aolp: dict[str, list[float]] = {m: [] for m in mats}
+    per_mat_proxy_mean: dict[str, list[float]] = {m: [] for m in mats}
+    per_mat_mi_mean: dict[str, list[float]] = {m: [] for m in mats}
+    vis_rows: dict[str, np.ndarray] = {}
 
-    try:
-        for i in range(n_frames):
-            mat = mats[i % len(mats)]
-            env.reset_seed(7000 + i, material=mat, settle=True)
-            obs = env.get_pol_observation(sensor_seed=8000 + i, include_polar=True)
-            p = obs["cameras"]["polar"]
-            obj_pos, obj_quat = env.get_object_pose()
-            cam_pos = env.data.cam_xpos[polar_cam_id].copy()
-            cam_xmat = env.data.cam_xmat[polar_cam_id].copy()
+    frames_per_mesh = max(3, int(np.ceil(n_frames / len(mesh_dirs))))
+    total_done = 0
 
-            _s0_m, dolp_m, aolp_m = _render_mitsuba_stokes(
-                mi=mi,
-                mesh_obj_path=mesh_obj,
-                obj_pos=obj_pos,
-                obj_quat_wxyz=obj_quat,
-                cam_pos=cam_pos,
-                cam_xmat=cam_xmat,
-                fovy_deg=fovy,
-                width=env.pol_width,
-                height=env.pol_height,
-                material=mat,
-                hdri_path=hdri_path,
-                spp=spp,
-            )
+    for m_idx, mesh_dir in enumerate(mesh_dirs):
+        env = PolSimEnv(mesh_dir=mesh_dir, material="matte")
+        polar_cam_id = mujoco.mj_name2id(env.model, mujoco.mjtObj.mjOBJ_CAMERA, env.pol_cam_names["polar"])
+        fovy = float(env.model.cam_fovy[polar_cam_id])
+        mesh_obj = (mesh_dir / "model.obj").resolve()
 
-            obj_mask = p["mask_mat"] == mat_id_map[mat]
-            if not np.any(obj_mask):
-                continue
+        try:
+            for local_i in range(frames_per_mesh):
+                if total_done >= n_frames:
+                    break
+                mat = mats[total_done % len(mats)]
+                seed = 7000 + m_idx * 100 + local_i
+                env.reset_seed(seed, material=mat, settle=True)
+                obs = env.get_pol_observation(sensor_seed=8000 + total_done, include_polar=True)
+                p = obs["cameras"]["polar"]
+                obj_pos, obj_quat = env.get_object_pose()
+                cam_pos = env.data.cam_xpos[polar_cam_id].copy()
+                cam_xmat = env.data.cam_xmat[polar_cam_id].copy()
 
-            dolp_mae = float(np.mean(np.abs(p["DoLP_clean"][obj_mask] - dolp_m[obj_mask])))
-            per_mat_dolp[mat].append(dolp_mae)
+                _s0_m, dolp_m, aolp_m = _render_mitsuba_stokes(
+                    mi=mi,
+                    mesh_obj_path=mesh_obj,
+                    obj_pos=obj_pos,
+                    obj_quat_wxyz=obj_quat,
+                    cam_pos=cam_pos,
+                    cam_xmat=cam_xmat,
+                    fovy_deg=fovy,
+                    width=env.pol_width,
+                    height=env.pol_height,
+                    material=mat,
+                    hdri_path=hdri_path,
+                    spp=spp,
+                )
 
-            pol_sel = obj_mask & (dolp_m > 0.05)
-            if np.any(pol_sel):
-                aolp_err = float(np.degrees(np.mean(angular_error_pi(p["AoLP_clean"][pol_sel], aolp_m[pol_sel]))))
-                per_mat_aolp[mat].append(aolp_err)
+                obj_mask = p["mask_mat"] == mat_id_map[mat]
+                if not np.any(obj_mask):
+                    total_done += 1
+                    continue
 
-            print(f"[mitsuba] frame {i + 1:02d}/{n_frames} ({mat:5s}): DoLP MAE={dolp_mae:.4f}")
-    finally:
-        env.close()
+                dolp_mae = float(np.mean(np.abs(p["DoLP_clean"][obj_mask] - dolp_m[obj_mask])))
+                per_mat_dolp[mat].append(dolp_mae)
+                per_mat_proxy_mean[mat].append(float(p["DoLP_clean"][obj_mask].mean()))
+                per_mat_mi_mean[mat].append(float(dolp_m[obj_mask].mean()))
+
+                pol_sel = obj_mask & (dolp_m > 0.05)
+                aolp_str = "N/A"
+                if np.any(pol_sel):
+                    aolp_err = float(np.degrees(np.mean(angular_error_pi(p["AoLP_clean"][pol_sel], aolp_m[pol_sel]))))
+                    per_mat_aolp[mat].append(aolp_err)
+                    aolp_str = f"{aolp_err:.2f} deg"
+
+                if mat not in vis_rows:
+                    d_p = np.repeat(np.rint(np.clip(p["DoLP_clean"], 0, 1) * 255).astype(np.uint8)[..., None], 3, axis=-1)
+                    d_m = np.repeat(np.rint(np.clip(dolp_m, 0, 1) * 255).astype(np.uint8)[..., None], 3, axis=-1)
+                    a_p = np.repeat(np.rint((p["AoLP_clean"] / np.pi) * 255).astype(np.uint8)[..., None], 3, axis=-1)
+                    a_m = np.repeat(np.rint((aolp_m / np.pi) * 255).astype(np.uint8)[..., None], 3, axis=-1)
+                    vis_rows[mat] = np.concatenate([p["rgb"], d_p, d_m, a_p, a_m], axis=1)
+
+                total_done += 1
+                print(
+                    f"[mitsuba] frame {total_done:02d}/{n_frames} ({mesh_dir.name:10s} | {mat:5s}): "
+                    f"DoLP MAE={dolp_mae:.4f} | AoLP={aolp_str}"
+                )
+        finally:
+            env.close()
+
+    if vis_rows:
+        from PIL import Image
+
+        grid = np.concatenate([vis_rows[m] for m in mats if m in vis_rows], axis=0)
+        vis_path = report_path.parent / "proxy_vs_mitsuba_samples.png"
+        vis_path.parent.mkdir(parents=True, exist_ok=True)
+        Image.fromarray(grid).save(vis_path)
+        print(f"[mitsuba] Visualisasi perbandingan disimpan ke {vis_path}")
 
     report_path.parent.mkdir(parents=True, exist_ok=True)
     lines = [
         "# Validasi Proxy Polarisasi vs Mitsuba 3 (Tahap T5)",
         "",
         f"- Varian Mitsuba: `{variant}` (`spp={spp}`)",
-        f"- Mesh uji: `{mesh_obj}`",
-        f"- HDRI: `{hdri_path}`" if hdri_path else "- HDRI: constant uniform env emitter (belum memakai HDRI Poly Haven)",
-        f"- Jumlah frame: **{n_frames}**",
+        f"- Mesh uji: `{', '.join(d.name for d in mesh_dirs)}`",
+        f"- HDRI: `{hdri_path}`" if hdri_path else "- HDRI: constant uniform env emitter",
+        f"- Jumlah frame: **{total_done}**",
+        "- Konvensi frame Stokes: Stokes Mitsuba (+Y ke atas) dikonversi ke frame citra `pol_proxy.py` (+v ke bawah) dengan `S2 -> -S2`.",
         "",
         "## Asumsi & Keterbatasan Proxy (`pol_proxy.py`)",
         "- Cahaya datang dianggap tak terpolarisasi (tidak memodelkan peta lingkungan terpolarisasi).",
         "- Tidak memodelkan inter-refleksi antar-permukaan maupun refraksi multi-pantul di dalam kaca.",
-        "- Transmisi latar melalui kaca diperlakukan sebagai komponen tak terpolarisasi dengan bobot tetap `w_spec` di `config/materials.yaml`.",
+        "- Transmisi latar melalui kaca diperlakukan sebagai komponen tak terpolarisasi dengan bobot tetap `w_spec` di `config/materials.yaml`, sedangkan pada Mitsuba BSDF `dielectric` menghitung refraksi ganda + refleksi internal total (TIR) secara penuh.",
+        "- BSDF `diffuse` murni di Mitsuba 3 tidak memodelkan polarisasi difus (DoLP Mitsuba = 0 untuk `diffuse`), sementara `pol_proxy.py` menambahkan komponen polarisasi difus Fresnel (`diffuse_rho`) untuk permukaan dielektrik matte.",
         "",
         "## Hasil Perbandingan pada Mask Objek",
         "",
-        "| Material | Jumlah Frame | MAE DoLP (target < 0.05 matte/logam) | Galat AoLP (DoLP > 0.05) |",
-        "| --- | --- | --- | --- |",
+        "| Material | Frame | Mean DoLP (Proxy) | Mean DoLP (Mitsuba) | MAE DoLP (target < 0.05 matte/logam) | Galat AoLP (DoLP > 0.05) |",
+        "| --- | --- | --- | --- | --- | --- |",
     ]
     summary: dict[str, Any] = {}
     for mat in mats:
         dm = float(np.mean(per_mat_dolp[mat])) if per_mat_dolp[mat] else float("nan")
         am = float(np.mean(per_mat_aolp[mat])) if per_mat_aolp[mat] else float("nan")
-        summary[mat] = {"n_frames": len(per_mat_dolp[mat]), "dolp_mae": dm, "aolp_mae_deg": am}
-        lines.append(f"| `{mat}` | {len(per_mat_dolp[mat])} | `{dm:.4f}` | `{am:.2f}°` |")
+        pm = float(np.mean(per_mat_proxy_mean[mat])) if per_mat_proxy_mean[mat] else float("nan")
+        mm = float(np.mean(per_mat_mi_mean[mat])) if per_mat_mi_mean[mat] else float("nan")
+        summary[mat] = {
+            "n_frames": len(per_mat_dolp[mat]),
+            "proxy_dolp_mean": pm,
+            "mitsuba_dolp_mean": mm,
+            "dolp_mae": dm,
+            "aolp_mae_deg": am,
+        }
+        am_s = f"`{am:.2f}°`" if np.isfinite(am) else "N/A (DoLP Mitsuba <= 0.05)"
+        lines.append(f"| `{mat}` | {len(per_mat_dolp[mat])} | `{pm:.4f}` | `{mm:.4f}` | `{dm:.4f}` | {am_s} |")
 
     report_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
     print(f"[mitsuba] Laporan ditulis ke {report_path}")
@@ -246,8 +293,8 @@ def run_validation(
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="Validasi proxy polarisasi vs Mitsuba 3 (Tahap T5).")
-    ap.add_argument("--mesh-dir", type=Path, required=True)
-    ap.add_argument("--n-frames", type=int, default=20)
+    ap.add_argument("--mesh-dir", type=Path, nargs="+", required=True, help="Satu atau lebih folder mesh (berisi model.obj)")
+    ap.add_argument("--n-frames", type=int, default=24)
     ap.add_argument("--hdri", type=Path, default=None)
     ap.add_argument("--spp", type=int, default=128)
     ap.add_argument("--report", type=Path, default=PROJECT_ROOT / "reports" / "proxy_vs_mitsuba.md")

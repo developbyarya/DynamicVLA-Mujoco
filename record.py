@@ -36,6 +36,14 @@ from data_collection.drive_uploader import (
     upload_to_drive,
     validate_drive_ready,
 )
+from data_collection.hf_uploader import (
+    add_hf_upload_args,
+    ensure_hf_dataset_card,
+    extract_hf_cli_overrides,
+    resolve_hf_upload_config,
+    upload_to_hf,
+    validate_hf_ready,
+)
 from depth_corruption import depth_to_policy_rgb
 from expert import ExpertConfig, load_validated_mesh, plan_verified_grasp
 from pol_env import PolSimEnv
@@ -167,20 +175,11 @@ def make_seed_splits(
 
 
 def _write_dataset_readme(out_dir: Path, exp_cfg: dict[str, Any]) -> None:
-    out_dir.mkdir(parents=True, exist_ok=True)
-    text = (
-        "# Polarimetric Grasp MuJoCo Dataset\n\n"
-        "## Lisensi\n"
-        "Mesh objek berasal dari TransCG (lisensi **CC BY-NC-SA 4.0**). "
-        "Seluruh turunan mesh dan dataset ini bersifat **non-komersial** dan **share-alike**.\n\n"
-        "## Aturan Anti-Kebocoran\n"
-        "- `depth_clean` tidak pernah disimpan di dataset LeRobot; hanya di `data/pol_sidecar/` sebagai ground truth.\n"
-        "- Teks tugas (`task`) generik dan identik untuk semua episode: "
-        f"`{exp_cfg.get('task_text', 'pick up the object')}`.\n"
-        "- Pemisahan train/val/test dilakukan berdasarkan **pose seed** (`data/labels/splits.json`), "
-        "sehingga ketiga material berpasangan (`matte`, `metal`, `glass`) selalu berada di split yang sama.\n"
+    ensure_hf_dataset_card(
+        out_dir,
+        license_id="cc-by-nc-sa-4.0",
+        task_text=str(exp_cfg.get("task_text", "pick up the object")),
     )
-    (out_dir / "README.md").write_text(text, encoding="utf-8")
 
 
 def _compute_dir_checksum(root: Path) -> str:
@@ -207,6 +206,7 @@ def record_paired_dataset(
     require_watertight: bool = True,
     max_seed_attempts_factor: int = 5,
     drive_upload_overrides: dict[str, Any] | None = None,
+    hf_upload_overrides: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     exp_cfg = yaml.safe_load(experiment_config.read_text(encoding="utf-8")) or {}
     cam_cfg = yaml.safe_load(camera_config.read_text(encoding="utf-8")) or {}
@@ -216,6 +216,9 @@ def record_paired_dataset(
     drive_cfg = resolve_drive_upload_config(cli_overrides=drive_upload_overrides)
     if drive_cfg.enabled:
         validate_drive_ready(drive_cfg)
+    hf_cfg = resolve_hf_upload_config(cli_overrides=hf_upload_overrides)
+    if hf_cfg.enabled:
+        validate_hf_ready(hf_cfg)
 
     target_seeds = int(
         seeds_per_mesh
@@ -458,19 +461,33 @@ def record_paired_dataset(
         lines.append(f"| `{m_name}` | {len(acc)} / {target_seeds} | {sum(rc.values())} | `{dict(rc)}` |")
     (reports_dir / "expert_stats.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
 
+    drive_res = None
     if drive_cfg.enabled:
-        upload_to_drive(PROJECT_ROOT / "data", drive_cfg)
+        drive_res = upload_to_drive(PROJECT_ROOT / "data", drive_cfg)
+
+    hf_res = None
+    if hf_cfg.enabled:
+        hf_res = upload_to_hf(
+            lerobot_dir,
+            hf_cfg,
+            labels_dir=labels_file.parent,
+            reports_dir=reports_dir,
+            sidecar_dir=sidecar_dir,
+            task_text=task_text,
+        )
 
     return {
         "mode": mode,
         "total_episodes": episode_id,
         "accepted_seeds_by_mesh": accepted_seeds_by_mesh,
         "rejections": {k: dict(v) for k, v in rejection_counts.items()},
+        "drive_upload": drive_res,
+        "hf_upload": hf_res,
         "elapsed_seconds": elapsed_s,
     }
 
 
-def main(argv: list[str] | None = None) -> int:
+def _build_arg_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(description="Perekam dataset polarimetrik berpasangan LeRobot v3 + sidecar lossless.")
     ap.add_argument("--mode", choices=["pilot", "production"], default="pilot")
     ap.add_argument("--seeds-per-mesh", type=int, default=None)
@@ -478,6 +495,12 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--sidecar-only", action="store_true", help="Hanya tulis sidecar & labels tanpa LeRobotDataset")
     ap.add_argument("--allow-non-watertight", action="store_true", help="Izinkan mesh non-watertight (hanya untuk uji lokal)")
     add_drive_upload_args(ap)
+    add_hf_upload_args(ap)
+    return ap
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = _build_arg_parser()
     args = ap.parse_args(argv)
 
     summary = record_paired_dataset(
@@ -487,6 +510,7 @@ def main(argv: list[str] | None = None) -> int:
         sidecar_only=bool(args.sidecar_only),
         require_watertight=not bool(args.allow_non_watertight),
         drive_upload_overrides=extract_drive_cli_overrides(args),
+        hf_upload_overrides=extract_hf_cli_overrides(args),
     )
     print(json.dumps(summary, indent=2))
     return 0

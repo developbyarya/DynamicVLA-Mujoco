@@ -33,6 +33,15 @@ from data_collection.drive_uploader import (
     upload_to_drive,
     validate_drive_ready,
 )
+from data_collection.hf_uploader import (
+    HFUploadConfig,
+    add_hf_upload_args,
+    ensure_hf_dataset_card,
+    extract_hf_cli_overrides,
+    resolve_hf_upload_config,
+    upload_to_hf,
+    validate_hf_ready,
+)
 from data_collection.floating_gripper_verifier import (
     FloatingGripperVerifier,
     VerifierConfig,
@@ -123,6 +132,13 @@ __all__ = [
     "resolve_drive_upload_config",
     "upload_to_drive",
     "validate_drive_ready",
+    "HFUploadConfig",
+    "add_hf_upload_args",
+    "ensure_hf_dataset_card",
+    "extract_hf_cli_overrides",
+    "resolve_hf_upload_config",
+    "upload_to_hf",
+    "validate_hf_ready",
     "build_or_load_grasp_bank",
     "collect_lerobot_dataset",
     "resolve_target_objects",
