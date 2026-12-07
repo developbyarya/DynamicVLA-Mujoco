@@ -20,7 +20,9 @@ import argparse
 import hashlib
 import inspect
 import json
+import shutil
 import sys
+import threading
 import time
 from collections import Counter
 from pathlib import Path
@@ -211,6 +213,125 @@ def _compute_dir_checksum(root: Path) -> str:
     return h.hexdigest()[:16]
 
 
+def _compute_manifest_checksum(manifest: list[tuple[str, int]]) -> str:
+    h = hashlib.sha256()
+    for rel_name, size in sorted(manifest):
+        h.update(rel_name.encode("utf-8"))
+        h.update(str(int(size)).encode("utf-8"))
+    return h.hexdigest()[:16]
+
+
+class _AsyncSidecarOffloader:
+    """Mengunggah batch sidecar .npz ke Google Drive secara asinkron lalu menghapus salinan lokal."""
+
+    def __init__(self, sidecar_dir: Path, labels_file: Path, drive_cfg: Any) -> None:
+        self.sidecar_dir = sidecar_dir
+        self.staging_dir = sidecar_dir.parent / f"{sidecar_dir.name}_staging"
+        self.labels_file = labels_file
+        self.drive_cfg = drive_cfg
+        self._thread: threading.Thread | None = None
+        self._errors: list[BaseException] = []
+        self.total_offloaded_files = 0
+        self.total_offloaded_bytes = 0
+
+    def _raise_if_failed(self) -> None:
+        if self._errors:
+            err = self._errors[0]
+            raise RuntimeError(f"Background sidecar offload gagal: {err}") from err
+
+    def wait(self) -> None:
+        if self._thread is not None:
+            self._thread.join()
+            self._thread = None
+        self._raise_if_failed()
+
+    def is_busy(self) -> bool:
+        return self._thread is not None and self._thread.is_alive()
+
+    def submit_current(self, *, reason: str, blocking: bool = False) -> bool:
+        self._raise_if_failed()
+        # Pastikan tidak ada dua proses rclone berjalan bersamaan
+        if self._thread is not None:
+            self.wait()
+
+        npz_files = sorted(self.sidecar_dir.glob("ep_*.npz"))
+        if not npz_files:
+            return False
+
+        self.staging_dir.mkdir(parents=True, exist_ok=True)
+        batch_bytes = 0
+        staged: list[Path] = []
+        for src in npz_files:
+            batch_bytes += src.stat().st_size
+            dst = self.staging_dir / src.name
+            src.rename(dst)
+            staged.append(dst)
+
+        # Snapshot labels file agar aman diunggah paralel sementara main thread menulis episode berikutnya
+        labels_snap_dir = self.sidecar_dir.parent / "_labels_staging"
+        labels_snap_dir.mkdir(parents=True, exist_ok=True)
+        if self.labels_file.exists():
+            shutil.copy2(self.labels_file, labels_snap_dir / self.labels_file.name)
+
+        free_before_gb = shutil.disk_usage(self.sidecar_dir).free / (1024**3)
+        print(
+            f"[record] Queued {len(staged)} sidecar file(s) ({batch_bytes / (1024**2):.1f} MB) "
+            f"for Drive offload ({reason}, free={free_before_gb:.2f} GB, blocking={blocking}) ..."
+        )
+
+        def _worker() -> None:
+            try:
+                upload_to_drive(
+                    self.staging_dir,
+                    self.drive_cfg,
+                    subdir="pol_sidecar",
+                    allow_delete_local=False,
+                    use_archive=False,
+                )
+                n_removed = 0
+                for p in staged:
+                    if p.exists():
+                        p.unlink()
+                        n_removed += 1
+                self.total_offloaded_files += n_removed
+                self.total_offloaded_bytes += batch_bytes
+                if (labels_snap_dir / self.labels_file.name).exists():
+                    upload_to_drive(
+                        labels_snap_dir,
+                        self.drive_cfg,
+                        subdir="labels",
+                        allow_delete_local=False,
+                        use_archive=False,
+                    )
+                free_after_gb = shutil.disk_usage(self.sidecar_dir).free / (1024**3)
+                print(
+                    f"[record] Offloaded & deleted {n_removed} local sidecar file(s) "
+                    f"(cumulative={self.total_offloaded_files} files, "
+                    f"{self.total_offloaded_bytes / (1024**3):.2f} GB); "
+                    f"free disk: {free_before_gb:.2f} GB -> {free_after_gb:.2f} GB.",
+                    flush=True,
+                )
+            except BaseException as exc:  # noqa: BLE001
+                self._errors.append(exc)
+                print(f"[record] ERROR during sidecar offload: {exc}", file=sys.stderr, flush=True)
+
+        if blocking:
+            _worker()
+            self._raise_if_failed()
+        else:
+            self._thread = threading.Thread(target=_worker, name="sidecar-offload", daemon=False)
+            self._thread.start()
+        return True
+
+    def cleanup_staging_dirs(self) -> None:
+        self.wait()
+        if self.staging_dir.exists() and not any(self.staging_dir.iterdir()):
+            self.staging_dir.rmdir()
+        labels_snap_dir = self.sidecar_dir.parent / "_labels_staging"
+        if labels_snap_dir.exists():
+            shutil.rmtree(labels_snap_dir, ignore_errors=True)
+
+
 def record_paired_dataset(
     *,
     experiment_config: Path = PROJECT_ROOT / "config" / "experiment.yaml",
@@ -225,6 +346,7 @@ def record_paired_dataset(
     max_seed_attempts_factor: int = 5,
     sidecar_dtype: str | None = None,
     offload_sidecar_batch: int = 0,
+    min_free_gb: float = 4.0,
     drive_upload_overrides: dict[str, Any] | None = None,
     hf_upload_overrides: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
@@ -294,6 +416,12 @@ def record_paired_dataset(
     episode_id = 0
     accepted_seeds_by_mesh: dict[str, list[int]] = {}
     rejection_counts: dict[str, Counter] = {}
+    sidecar_manifest: list[tuple[str, int]] = []
+    offloader = (
+        _AsyncSidecarOffloader(sidecar_dir, labels_file, drive_cfg)
+        if drive_cfg.enabled and (offload_sidecar_batch > 0 or min_free_gb > 0.0)
+        else None
+    )
     t_start = time.perf_counter()
 
     with labels_file.open("w", encoding="utf-8") as lbl_fh:
@@ -415,7 +543,9 @@ def record_paired_dataset(
                     # Simpan ketiga episode berpasangan secara atomik
                     for mat, frames_lr, sidecar_dict, lifted_m in ep_buffers:
                         ep_tag = f"ep_{episode_id:06d}"
-                        np.savez_compressed(sidecar_dir / f"{ep_tag}.npz", **sidecar_dict)
+                        sc_path = sidecar_dir / f"{ep_tag}.npz"
+                        np.savez_compressed(sc_path, **sidecar_dict)
+                        sidecar_manifest.append((sc_path.name, sc_path.stat().st_size))
 
                         if dataset is not None:
                             for fr in frames_lr:
@@ -449,17 +579,24 @@ def record_paired_dataset(
                         f"5/5 verified | {len(plan.actions)} steps | saved 3 paired materials (total eps={episode_id})"
                     )
 
-                    if drive_cfg.enabled and offload_sidecar_batch > 0 and (len(accepted_seeds) % offload_sidecar_batch == 0):
-                        upload_to_drive(
-                            sidecar_dir,
-                            drive_cfg,
-                            subdir="pol_sidecar",
-                            allow_delete_local=False,
-                            use_archive=False,
-                        )
-                        for npz_f in sidecar_dir.glob("ep_*.npz"):
-                            npz_f.unlink()
-                        print(f"[record] Offloaded & cleared local pol_sidecar batch to Drive ({len(accepted_seeds)} seeds).")
+                    free_gb = shutil.disk_usage(sidecar_dir).free / (1024**3)
+                    need_batch_offload = (
+                        offloader is not None
+                        and offload_sidecar_batch > 0
+                        and (len(accepted_seeds) % offload_sidecar_batch == 0)
+                    )
+                    need_low_disk_offload = (
+                        offloader is not None
+                        and min_free_gb > 0.0
+                        and free_gb < min_free_gb
+                    )
+                    if need_low_disk_offload:
+                        # Tunggu upload sebelumnya (jika ada) lalu offload sisa sidecar secara blocking agar disk segera lega
+                        offloader.wait()
+                        offloader.submit_current(reason="low_disk", blocking=True)
+                    elif need_batch_offload:
+                        # Mulai upload batch di latar belakang paralel dengan simulasi batch berikutnya
+                        offloader.submit_current(reason="batch", blocking=False)
                     elif drive_cfg.enabled and drive_cfg.per_episode:
                         upload_to_drive(PROJECT_ROOT / "data", drive_cfg, allow_delete_local=False, use_archive=False)
             finally:
@@ -467,6 +604,15 @@ def record_paired_dataset(
 
             accepted_seeds_by_mesh[m_name] = accepted_seeds
             rejection_counts[m_name] = rej_counter
+
+    # Pastikan seluruh sisa sidecar terunggah & dibersihkan sebelum final upload
+    if offloader is not None:
+        offloader.wait()
+        if offload_sidecar_batch > 0 or (
+            min_free_gb > 0.0 and (shutil.disk_usage(sidecar_dir).free / (1024**3)) < min_free_gb
+        ):
+            offloader.submit_current(reason="final_flush", blocking=True)
+        offloader.cleanup_staging_dirs()
 
     if dataset is not None and hasattr(dataset, "finalize"):
         dataset.finalize()
@@ -484,12 +630,13 @@ def record_paired_dataset(
     elapsed_s = time.perf_counter() - t_start
     reports_dir = PROJECT_ROOT / "reports"
     reports_dir.mkdir(parents=True, exist_ok=True)
+    sidecar_checksum = _compute_manifest_checksum(sidecar_manifest) if sidecar_manifest else _compute_dir_checksum(sidecar_dir)
     lines = [
         f"# Statistik Expert & Perekaman ({mode})",
         "",
         f"- Total episode tersimpan: **{episode_id}**",
         f"- Waktu perekaman: **{elapsed_s:.1f} s**",
-        f"- Checksum sidecar: `{_compute_dir_checksum(sidecar_dir)}`",
+        f"- Checksum sidecar ({len(sidecar_manifest)} files): `{sidecar_checksum}`",
         f"- Checksum LeRobot: `{_compute_dir_checksum(lerobot_dir)}`",
         "",
         "| Mesh | Seed diterima | Seed ditolak | Rincian alasan penolakan |",
@@ -502,7 +649,24 @@ def record_paired_dataset(
 
     drive_res = None
     if drive_cfg.enabled:
-        drive_res = upload_to_drive(PROJECT_ROOT / "data", drive_cfg)
+        # Unggah lerobot_pol, labels, dan reports secara terpisah (mode copy aman tidak menghapus sidecar di Drive)
+        drive_res = {}
+        if lerobot_dir.exists():
+            drive_res["lerobot_pol"] = upload_to_drive(
+                lerobot_dir, drive_cfg, subdir="lerobot_pol", allow_delete_local=False, use_archive=False
+            )
+        if any(sidecar_dir.glob("ep_*.npz")):
+            drive_res["pol_sidecar"] = upload_to_drive(
+                sidecar_dir, drive_cfg, subdir="pol_sidecar", allow_delete_local=False, use_archive=False
+            )
+        if labels_file.parent.exists():
+            drive_res["labels"] = upload_to_drive(
+                labels_file.parent, drive_cfg, subdir="labels", allow_delete_local=False, use_archive=False
+            )
+        if reports_dir.exists():
+            drive_res["reports"] = upload_to_drive(
+                reports_dir, drive_cfg, subdir="reports", allow_delete_local=False, use_archive=False
+            )
 
     hf_res = None
     if hf_cfg.enabled:
@@ -539,6 +703,12 @@ def _build_arg_parser() -> argparse.ArgumentParser:
         default=0,
         help="Jika >0 dan --drive-dest aktif, unggah pol_sidecar ke Drive lalu bersihkan lokal tiap N seed diterima (hemat disk 32 GB)",
     )
+    ap.add_argument(
+        "--min-free-gb",
+        type=float,
+        default=4.0,
+        help="Ambang ruang disk bebas (GB) yang memicu offload & pembersihan sidecar lokal otomatis ke Drive",
+    )
     ap.add_argument("--allow-non-watertight", action="store_true", help="Izinkan mesh non-watertight (hanya untuk uji lokal)")
     add_drive_upload_args(ap)
     add_hf_upload_args(ap)
@@ -556,6 +726,7 @@ def main(argv: list[str] | None = None) -> int:
         sidecar_only=bool(args.sidecar_only),
         sidecar_dtype=args.sidecar_dtype,
         offload_sidecar_batch=int(args.offload_sidecar_batch),
+        min_free_gb=float(args.min_free_gb),
         require_watertight=not bool(args.allow_non_watertight),
         drive_upload_overrides=extract_drive_cli_overrides(args),
         hf_upload_overrides=extract_hf_cli_overrides(args),
