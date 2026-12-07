@@ -85,21 +85,33 @@ def _encode_decode_roundtrip(frames_rgb: np.ndarray, profile: dict[str, Any], fp
 
 
 def _load_frames_from_sidecar(sidecar_dir: Path, n_frames: int) -> tuple[np.ndarray, np.ndarray, dict[str, float]]:
+    """Ambil `n_frames` tersebar merata lintas seluruh episode sidecar (mencakup matte, metal, glass & 2 mesh)."""
     files = sorted(sidecar_dir.glob("ep_*.npz"))
     if not files:
         raise FileNotFoundError(f"Tidak ada ep_*.npz di {sidecar_dir}")
     dolps, aolps = [], []
-    for f in files:
-        z = np.load(f)
-        d = z["DoLP"]
-        a = z["AoLP"]
-        for i in range(len(d)):
-            dolps.append(d[i])
-            aolps.append(a[i])
+    # Ambil frame secara round-robin dari tiap episode (mencakup semua material & kedua mesh)
+    n_files = len(files)
+    if n_files >= n_frames:
+        picked = [files[int(i)] for i in np.linspace(0, n_files - 1, n_frames, dtype=int)]
+        for idx, f in enumerate(picked):
+            with np.load(f) as z:
+                t_len = len(z["DoLP"])
+                fi = (idx * 7) % t_len
+                dolps.append(z["DoLP"][fi])
+                aolps.append(z["AoLP"][fi])
+    else:
+        per_file = max(1, int(np.ceil(n_frames / n_files)))
+        for f in files:
+            with np.load(f) as z:
+                t_len = len(z["DoLP"])
+                for fi in np.linspace(0, t_len - 1, min(per_file, t_len), dtype=int):
+                    dolps.append(z["DoLP"][int(fi)])
+                    aolps.append(z["AoLP"][int(fi)])
+                    if len(dolps) >= n_frames:
+                        break
             if len(dolps) >= n_frames:
                 break
-        if len(dolps) >= n_frames:
-            break
     return np.stack(dolps[:n_frames], axis=0), np.stack(aolps[:n_frames], axis=0), {}
 
 

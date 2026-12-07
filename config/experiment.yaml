@@ -76,17 +76,18 @@ expert:
   min_success_lift_m: 0.10          # Syarat sukses keras: objek terangkat >= 10 cm
   require_both_fingers_contact: true
 
-# Pengaturan video & keluaran dataset
+# Pengaturan video & keluaran dataset (dikunci dari hasil uji kompresi T8: reports/compression_test.md)
 output:
   lerobot_dir: "data/lerobot_pol"
   sidecar_dir: "data/pol_sidecar"
   labels_file: "data/labels/episodes.jsonl"
   splits_file: "data/labels/splits.json"
-  rgb_vcodec: "libsvtav1"
-  rgb_crf: 30
-  rgb_pix_fmt: "yuv420p"
-  # Pengaturan awal untuk polar_pol (diuji & dipilih lewat tools/compression_test.py di Tahap T8)
-  pol_vcodec: "libx264"
-  pol_crf: 12
+  # Hasil T8: h264 (libx264) + yuv444p + crf=6 menghasilkan DoLP MAE=0.01038 & AoLP MAE=0.561 deg (< derau DoFP)
+  rgb_vcodec: "h264"
+  rgb_crf: 6
+  rgb_pix_fmt: "yuv444p"
+  pol_vcodec: "h264"
+  pol_crf: 6
   pol_pix_fmt: "yuv444p"
+  sidecar_dtype: "float16"          # Hemat ~2x ruang disk saat T9 (presisi ~0.0005, jauh di bawah derau DoFP)
   depth_max_m: 2.0

@@ -101,9 +101,11 @@ def create_lerobot_dataset(
     height: int,
     width: int,
     repo_id: str = "local/polarimetric_grasp",
-    vcodec: str | None = None,
+    vcodec: str | None = "h264",
+    pix_fmt: str | None = "yuv444p",
+    crf: int | None = 6,
 ) -> Any:
-    """Panggil `LeRobotDataset.create(...)` dengan inspeksi signature dinamis (kompatibel v3)."""
+    """Panggil `LeRobotDataset.create(...)` dengan inspeksi signature dinamis & RGBEncoderConfig (hasil T8)."""
     cls = _import_lerobot_dataset_cls()
     sig = inspect.signature(cls.create)
     features = build_lerobot_features(height, width)
@@ -119,7 +121,23 @@ def create_lerobot_dataset(
         kwargs["robot_type"] = "franka_panda_robotiq_2f85"
     if "use_videos" in sig.parameters:
         kwargs["use_videos"] = True
-    if vcodec and "vcodec" in sig.parameters:
+    if "rgb_encoder" in sig.parameters and vcodec:
+        try:
+            from lerobot.configs.video import RGBEncoderConfig
+
+            norm_vcodec = "h264" if str(vcodec) == "libx264" else ("hevc" if str(vcodec) == "libx265" else str(vcodec))
+            kwargs["rgb_encoder"] = RGBEncoderConfig(
+                vcodec=norm_vcodec,
+                pix_fmt=str(pix_fmt or "yuv444p"),
+                g=2,
+                crf=int(crf) if crf is not None else 6,
+            )
+            print(
+                f"[record] Using LeRobot RGBEncoderConfig(vcodec={norm_vcodec}, pix_fmt={pix_fmt}, crf={crf}, g=2)"
+            )
+        except Exception as exc:
+            print(f"[record] Warning: gagal membangun RGBEncoderConfig ({exc}); memakai encoder bawaan.")
+    elif vcodec and "vcodec" in sig.parameters:
         kwargs["vcodec"] = vcodec
     return cls.create(**kwargs)
 
@@ -205,6 +223,8 @@ def record_paired_dataset(
     sidecar_only: bool = False,
     require_watertight: bool = True,
     max_seed_attempts_factor: int = 5,
+    sidecar_dtype: str | None = None,
+    offload_sidecar_batch: int = 0,
     drive_upload_overrides: dict[str, Any] | None = None,
     hf_upload_overrides: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
@@ -239,6 +259,11 @@ def record_paired_dataset(
     labels_file = PROJECT_ROOT / str(out_cfg.get("labels_file", "data/labels/episodes.jsonl"))
     splits_file = PROJECT_ROOT / str(out_cfg.get("splits_file", "data/labels/splits.json"))
     depth_max_m = float(out_cfg.get("depth_max_m", 2.0))
+    sc_dtype_name = str(sidecar_dtype or out_cfg.get("sidecar_dtype", "float16")).strip().lower()
+    sc_np_dtype = np.float16 if sc_dtype_name == "float16" else np.float32
+    enc_vcodec = str(out_cfg.get("pol_vcodec", "h264"))
+    enc_pix_fmt = str(out_cfg.get("pol_pix_fmt", "yuv444p"))
+    enc_crf = int(out_cfg.get("pol_crf", 6))
 
     sidecar_dir.mkdir(parents=True, exist_ok=True)
     labels_file.parent.mkdir(parents=True, exist_ok=True)
@@ -261,6 +286,9 @@ def record_paired_dataset(
             fps=fps,
             height=height,
             width=width,
+            vcodec=enc_vcodec,
+            pix_fmt=enc_pix_fmt,
+            crf=enc_crf,
         )
 
     episode_id = 0
@@ -370,14 +398,14 @@ def record_paired_dataset(
                             break
 
                         sidecar_dict = {
-                            "S0": np.stack(sc_S0, axis=0).astype(np.float32),
-                            "DoLP": np.stack(sc_DoLP, axis=0).astype(np.float32),
-                            "AoLP": np.stack(sc_AoLP, axis=0).astype(np.float32),
-                            "raw_angles": np.stack(sc_raw, axis=0).astype(np.float32),
-                            "depth_clean": np.stack(sc_depth_clean, axis=0).astype(np.float32),
-                            "wrist_depth_sensor": np.stack(sc_w_ds, axis=0).astype(np.float32),
-                            "polar_depth_sensor": np.stack(sc_p_ds, axis=0).astype(np.float32),
-                            "global_depth_sensor": np.stack(sc_g_ds, axis=0).astype(np.float32),
+                            "S0": np.stack(sc_S0, axis=0).astype(sc_np_dtype),
+                            "DoLP": np.stack(sc_DoLP, axis=0).astype(sc_np_dtype),
+                            "AoLP": np.stack(sc_AoLP, axis=0).astype(sc_np_dtype),
+                            "raw_angles": np.stack(sc_raw, axis=0).astype(sc_np_dtype),
+                            "depth_clean": np.stack(sc_depth_clean, axis=0).astype(sc_np_dtype),
+                            "wrist_depth_sensor": np.stack(sc_w_ds, axis=0).astype(sc_np_dtype),
+                            "polar_depth_sensor": np.stack(sc_p_ds, axis=0).astype(sc_np_dtype),
+                            "global_depth_sensor": np.stack(sc_g_ds, axis=0).astype(sc_np_dtype),
                         }
                         ep_buffers.append((mat, frames_lr, sidecar_dict, lifted_m))
 
@@ -421,7 +449,18 @@ def record_paired_dataset(
                         f"5/5 verified | {len(plan.actions)} steps | saved 3 paired materials (total eps={episode_id})"
                     )
 
-                    if drive_cfg.enabled and drive_cfg.per_episode:
+                    if drive_cfg.enabled and offload_sidecar_batch > 0 and (len(accepted_seeds) % offload_sidecar_batch == 0):
+                        upload_to_drive(
+                            sidecar_dir,
+                            drive_cfg,
+                            subdir="pol_sidecar",
+                            allow_delete_local=False,
+                            use_archive=False,
+                        )
+                        for npz_f in sidecar_dir.glob("ep_*.npz"):
+                            npz_f.unlink()
+                        print(f"[record] Offloaded & cleared local pol_sidecar batch to Drive ({len(accepted_seeds)} seeds).")
+                    elif drive_cfg.enabled and drive_cfg.per_episode:
                         upload_to_drive(PROJECT_ROOT / "data", drive_cfg, allow_delete_local=False, use_archive=False)
             finally:
                 env.close()
@@ -493,6 +532,13 @@ def _build_arg_parser() -> argparse.ArgumentParser:
     ap.add_argument("--seeds-per-mesh", type=int, default=None)
     ap.add_argument("--meshes", nargs="+", default=None, help="Override path folder mesh (berisi model.obj)")
     ap.add_argument("--sidecar-only", action="store_true", help="Hanya tulis sidecar & labels tanpa LeRobotDataset")
+    ap.add_argument("--sidecar-dtype", choices=["float16", "float32"], default=None, help="Tipe data array sidecar (default dari config/experiment.yaml)")
+    ap.add_argument(
+        "--offload-sidecar-batch",
+        type=int,
+        default=0,
+        help="Jika >0 dan --drive-dest aktif, unggah pol_sidecar ke Drive lalu bersihkan lokal tiap N seed diterima (hemat disk 32 GB)",
+    )
     ap.add_argument("--allow-non-watertight", action="store_true", help="Izinkan mesh non-watertight (hanya untuk uji lokal)")
     add_drive_upload_args(ap)
     add_hf_upload_args(ap)
@@ -508,6 +554,8 @@ def main(argv: list[str] | None = None) -> int:
         seeds_per_mesh=args.seeds_per_mesh,
         mesh_override=args.meshes,
         sidecar_only=bool(args.sidecar_only),
+        sidecar_dtype=args.sidecar_dtype,
+        offload_sidecar_batch=int(args.offload_sidecar_batch),
         require_watertight=not bool(args.allow_non_watertight),
         drive_upload_overrides=extract_drive_cli_overrides(args),
         hf_upload_overrides=extract_hf_cli_overrides(args),
