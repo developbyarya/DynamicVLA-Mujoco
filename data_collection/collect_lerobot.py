@@ -198,6 +198,7 @@ def collect_lerobot_dataset(
     overwrite: bool | None = None,
     preview: bool = False,
     gl_backend: str = "auto",
+    drive_upload: dict[str, Any] | Any | None = None,
 ) -> dict[str, Any]:
     """Run the complete 3-stage grasping + LeRobot v2.1 data collection pipeline."""
     _configure_gl_backend(gl_backend)
@@ -207,6 +208,12 @@ def collect_lerobot_dataset(
     from data_collection.domain_randomization import (
         VisualDomainRandomizationConfig,
         VisualDomainRandomizer,
+    )
+    from data_collection.drive_uploader import (
+        DriveUploadConfig,
+        resolve_drive_upload_config,
+        upload_to_drive,
+        validate_drive_ready,
     )
     from data_collection.floating_gripper_verifier import VerifierConfig, build_or_load_grasp_bank
     from data_collection.lerobot_writer import LeRobotDatasetWriter, write_preview_inspection
@@ -221,6 +228,18 @@ def collect_lerobot_dataset(
     ver_cfg_raw = dict(raw_cfg.get("floating_gripper_verification") or {})
     vdr_cfg_raw = dict(raw_cfg.get("domain_randomization") or {})
     roll_cfg_raw = dict(raw_cfg.get("rollout") or {})
+    drive_cfg_raw = dict(raw_cfg.get("drive_upload") or {})
+
+    if isinstance(drive_upload, DriveUploadConfig):
+        resolved_drive_cfg = drive_upload
+    else:
+        resolved_drive_cfg = resolve_drive_upload_config(
+            yaml_cfg=drive_cfg_raw,
+            cli_overrides=dict(drive_upload) if isinstance(drive_upload, dict) else None,
+            base_dir=cfg_dir,
+        )
+    if resolved_drive_cfg.enabled:
+        validate_drive_ready(resolved_drive_cfg)
 
     # Resolve base sim.py configuration (conveyor dimensions strictly preserved)
     sim_cfg_ref = sim_config_path or raw_cfg.get("sim_config")
@@ -583,6 +602,13 @@ def collect_lerobot_dataset(
                             grasp_bank_stats=bank_stats_by_name.get(res.target_object_name, {}),
                             video_codec=codec,
                         )
+                    if resolved_drive_cfg.enabled and resolved_drive_cfg.per_episode:
+                        upload_to_drive(
+                            resolved_out_dir,
+                            resolved_drive_cfg,
+                            allow_delete_local=False,
+                            use_archive=False,
+                        )
                     break
 
             if not ep_saved:
@@ -607,6 +633,9 @@ def collect_lerobot_dataset(
                     )
 
         info = writer.finalize()
+        drive_upload_result: dict[str, Any] | None = None
+        if resolved_drive_cfg.enabled:
+            drive_upload_result = upload_to_drive(resolved_out_dir, resolved_drive_cfg)
         elapsed = time.perf_counter() - t_wall_start
         print(
             f"[lerobot] Finished in {elapsed:.1f}s | saved {info['total_episodes']} episode(s), "
@@ -627,6 +656,7 @@ def collect_lerobot_dataset(
             "episodes": collected_records,
             "grasp_banks": bank_stats_by_name,
             "preview_artifacts": preview_artifacts,
+            "drive_upload": drive_upload_result,
             "elapsed_seconds": float(elapsed),
         }
     finally:
@@ -719,10 +749,15 @@ def _build_arg_parser() -> argparse.ArgumentParser:
         default="auto",
         help="MuJoCo OpenGL backend for offscreen rendering",
     )
+    from data_collection.drive_uploader import add_drive_upload_args
+
+    add_drive_upload_args(p)
     return p
 
 
 def main(argv: list[str] | None = None) -> int:
+    from data_collection.drive_uploader import extract_drive_cli_overrides
+
     parser = _build_arg_parser()
     args = parser.parse_args(argv)
     collect_lerobot_dataset(
@@ -750,6 +785,7 @@ def main(argv: list[str] | None = None) -> int:
         overwrite=True if args.overwrite else None,
         preview=bool(args.preview),
         gl_backend=args.gl_backend,
+        drive_upload=extract_drive_cli_overrides(args),
     )
     return 0
 

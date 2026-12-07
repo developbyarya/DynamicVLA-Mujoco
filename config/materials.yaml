@@ -1,0 +1,102 @@
+# Konfigurasi material visual (MuJoCo) dan parameter optik (proxy polarisasi Fresnel)
+# CATATAN: Seluruh nilai optik (w_spec, w_diff, n_diff, N) adalah ASUMSI awal
+# yang divalidasi terhadap Mitsuba 3 pada Tahap T5 (reports/proxy_vs_mitsuba.md).
+
+material_ids:
+  background: 0
+  matte: 1
+  metal: 2
+  glass: 3
+  robot: 4
+
+# Fisika identik untuk ketiga material objek (dikunci sesuai rencana)
+shared_object_physics:
+  mass_kg: 0.12                     # ASSUMPTION: massa objek seragam
+  friction: [0.6, 0.01, 0.001]      # ASSUMPTION: [sliding, torsional, rolling]
+
+# Tabel optik untuk pol_proxy.py (ID -> parameter Fresnel + difus)
+# Nilai kompleks N = n + i*k untuk aluminium (Al) memakai nilai efektif Mitsuba @ ~550 nm
+# (preset 'Al' Mitsuba 3: n ~= 0.96, k ~= 6.70 pada 550 nm)
+materials:
+  background:
+    id: 0
+    is_assumption: true
+    optical:
+      n_real: 1.5
+      n_imag: 0.0
+      w_spec: 0.05                  # ASSUMPTION: meja/latar sebagian besar difus
+      w_diff: 0.20
+      n_diff: 1.5
+
+  matte:
+    id: 1
+    is_assumption: true
+    mujoco:
+      rgba: [0.76, 0.68, 0.58, 1.0]
+      specular: 0.05
+      shininess: 0.10
+      reflectance: 0.0
+    optical:
+      n_real: 1.5                   # dielektrik difus
+      n_imag: 0.0
+      w_spec: 0.1                   # ASSUMPTION
+      w_diff: 0.9                   # ASSUMPTION
+      n_diff: 1.5                   # ASSUMPTION
+    mitsuba:
+      bsdf: "diffuse"
+      reflectance: [0.76, 0.68, 0.58]
+
+  metal:
+    id: 2
+    is_assumption: true
+    mujoco:
+      rgba: [0.74, 0.76, 0.79, 1.0]
+      specular: 0.95
+      shininess: 0.90
+      reflectance: 0.65
+    optical:
+      n_real: 0.96                  # ASSUMPTION: preset Al Mitsuba @ 550 nm
+      n_imag: 6.70                  # ASSUMPTION: preset Al Mitsuba @ 550 nm
+      w_spec: 0.9                   # ASSUMPTION
+      w_diff: 0.1                   # ASSUMPTION
+      n_diff: 1.5
+    mitsuba:
+      bsdf: "roughconductor"
+      material: "Al"
+      alpha: 0.08                   # ASSUMPTION: kekasaran permukaan logam
+
+  glass:
+    id: 3
+    is_assumption: true
+    mujoco:
+      rgba: [0.85, 0.94, 0.98, 0.25]   # transparan (alpha ~0.25), specular tinggi
+      specular: 0.95
+      shininess: 0.95
+      reflectance: 0.35
+    optical:
+      n_real: 1.5                   # dielektrik kaca (sudut Brewster ~56.3 deg)
+      n_imag: 0.0
+      w_spec: 0.5                   # ASSUMPTION: sisa 0.5 tak terpolarisasi dari latar tertransmisi
+      w_diff: 0.0                   # ASSUMPTION
+      n_diff: 1.5
+    mitsuba:
+      bsdf: "dielectric"
+      int_ior: 1.5
+      ext_ior: 1.0
+
+  robot:
+    id: 4
+    is_assumption: true
+    optical:
+      n_real: 1.5
+      n_imag: 0.0
+      w_spec: 0.15                  # ASSUMPTION: cat semi-matte Panda + gripper
+      w_diff: 0.35
+      n_diff: 1.5
+
+# Parameter model sensor DoFP (Division of Focal Plane)
+dofp_sensor:
+  is_assumption: true
+  loss: 0.4                         # ASSUMPTION: kehilangan transmisi polarizer (~40% transmisi efektif)
+  gain: 2000.0                      # ASSUMPTION: elektron per satuan intensitas [0..1]
+  read_sd: 3.0                      # ASSUMPTION: derau baca (elektron RMS)

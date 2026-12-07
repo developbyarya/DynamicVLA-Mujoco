@@ -24,6 +24,15 @@ from data_collection.domain_randomization import (
     VisualDomainRandomizationConfig,
     VisualDomainRandomizer,
 )
+from data_collection.drive_uploader import (
+    DriveUploadConfig,
+    add_drive_upload_args,
+    build_rclone_command,
+    extract_drive_cli_overrides,
+    resolve_drive_upload_config,
+    upload_to_drive,
+    validate_drive_ready,
+)
 from data_collection.floating_gripper_verifier import (
     FloatingGripperVerifier,
     VerifierConfig,
@@ -107,6 +116,13 @@ __all__ = [
     "VerifierConfig",
     "VisualDomainRandomizationConfig",
     "VisualDomainRandomizer",
+    "DriveUploadConfig",
+    "add_drive_upload_args",
+    "build_rclone_command",
+    "extract_drive_cli_overrides",
+    "resolve_drive_upload_config",
+    "upload_to_drive",
+    "validate_drive_ready",
     "build_or_load_grasp_bank",
     "collect_lerobot_dataset",
     "resolve_target_objects",

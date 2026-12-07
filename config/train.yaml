@@ -1,0 +1,126 @@
+# Konfigurasi terpusat & terkunci untuk Training Plan (ACT & Diffusion Policy)
+# CATATAN: Item bertanda VERIFY_ON_SERVER wajib diverifikasi dulu oleh `python train/t0_inventory.py`
+# pada remote GPU server sebelum menjalankan pilot (Phase 1) dan main grid (Phase 2).
+
+dataset:
+  lerobot_dir: "data/lerobot_pol"
+  sidecar_dir: "data/pol_sidecar"
+  labels_file: "data/labels/episodes.jsonl"
+  splits_file: "data/labels/splits.json"
+  eval_poses_file: "data/labels/eval_poses.json"
+  image_size: [240, 320]            # [H, W]; kurangi seragam di semua kondisi hanya jika VRAM memaksa
+  depth_max_m: 2.0
+
+seeds: [0, 1, 2]
+materials: ["matte", "metal", "glass"]
+
+# Kondisi eksperimen terkunci (hanya daftar kunci masukan yang berbeda antar kondisi)
+conditions:
+  S:
+    role: "state_only_oracle"
+    state_keys: ["observation.state", "observation.object_pose"]
+    image_keys: []
+  C1:
+    role: "rgb_baseline"
+    state_keys: ["observation.state"]
+    image_keys:
+      - "observation.images.wrist_rgb"
+      - "observation.images.polar_rgb"
+      - "observation.images.global_rgb"
+  C2:
+    role: "rgbd_baseline"
+    state_keys: ["observation.state"]
+    image_keys:
+      - "observation.images.wrist_rgb"
+      - "observation.images.polar_rgb"
+      - "observation.images.global_rgb"
+      - "observation.images.wrist_depth"
+      - "observation.images.polar_depth"
+      - "observation.images.global_depth"
+  C3:
+    role: "rgbp_test"
+    state_keys: ["observation.state"]
+    image_keys:
+      - "observation.images.wrist_rgb"
+      - "observation.images.polar_rgb"
+      - "observation.images.global_rgb"
+      - "observation.images.polar_pol"
+  C4:
+    role: "rgbdp_complement"
+    state_keys: ["observation.state"]
+    image_keys:
+      - "observation.images.wrist_rgb"
+      - "observation.images.polar_rgb"
+      - "observation.images.global_rgb"
+      - "observation.images.wrist_depth"
+      - "observation.images.polar_depth"
+      - "observation.images.global_depth"
+      - "observation.images.polar_pol"
+  C5:
+    role: "rgb_shuffled_p_control"
+    state_keys: ["observation.state"]
+    image_keys:
+      - "observation.images.wrist_rgb"
+      - "observation.images.polar_rgb"
+      - "observation.images.global_rgb"
+      - "observation.images.polar_pol"
+    shuffle_pol_by_pose_seed: true
+
+# Aturan keras augmentasi (TIDAK BOLEH menerapkan color/hue jitter pada polar_pol atau *_depth)
+augmentation:
+  color_jitter_forbidden_keys:
+    - "observation.images.polar_pol"
+    - "observation.images.wrist_depth"
+    - "observation.images.polar_depth"
+    - "observation.images.global_depth"
+  enable_color_jitter_on_rgb: false  # Tetap seragam dan nonaktif di pilot awal
+
+policies:
+  act:
+    policy_type: "act"
+    batch_size: 16                   # Mulai 8, naikkan sesuai VRAM di pilot (Phase 1) lalu kunci
+    steps: 100000                    # Referensi dokumen ACT; finalisasi dari validation split di Phase 1
+    chunk_size: 40                   # Uji terhadap default (100) pada Oracle S & Pilot (20 fps -> 40 = 2s)
+    n_action_steps: 20               # VERIFY_ON_SERVER & pilih di Phase 1
+    vision_backbone: "resnet18"
+    pretrained_backbone_weights: "ResNet18_Weights.IMAGENET1K_V1"  # VERIFY_ON_SERVER
+    optimizer_lr: 1.0e-5             # VERIFY_ON_SERVER (default ACTConfig)
+    optimizer_lr_backbone: 1.0e-5    # VERIFY_ON_SERVER
+
+  diffusion:
+    policy_type: "diffusion"
+    batch_size: 64                   # Referensi lerobot/diffusion_pusht
+    steps: 200000                    # Referensi PushT; finalisasi di Phase 1
+    horizon: 16
+    n_obs_steps: 2
+    n_action_steps: 8
+    vision_backbone: "resnet18"
+    pretrained_backbone_weights: null  # Biarkan null karena GroupNorm menggantikan BatchNorm
+    use_separate_rgb_encoder_per_camera: true
+    spatial_softmax_num_keypoints: 32
+    num_train_timesteps: 100
+    num_inference_steps: 10
+    optimizer_lr: 1.0e-4
+    optimizer_betas: [0.95, 0.999]
+    optimizer_weight_decay: 1.0e-6
+    lr_warmup_steps: 500
+
+# Protokol fine-tuning bertahap (Phase 3 / Pertanyaan 3)
+finetuning:
+  stage1_condition: "C1"
+  stage2_condition: "C3"
+  stage2_steps_ratio: 0.25           # 25% langkah Stage 1 (compute-matched terhadap C3 scratch)
+  new_module_lr: 1.0e-4
+  shared_module_lr_scale: 0.1
+  adapter_type: "zero_init_conv"     # Option C zero-init adapter
+
+# Protokol evaluasi closed-loop di MuJoCo
+evaluation:
+  poses_per_mesh: 50                 # 50 x 2 mesh x 3 material = 300 rollout per run
+  time_limit_factor: 1.5             # 1.5x panjang median episode expert
+  min_lift_m: 0.10
+  hold_duration_s: 1.0
+  oracle_gate_threshold: 0.80        # Gate Phase 0 (>= 80% sukses oracle)
+  bootstrap_resamples: 5000
+
+output_root: "outputs"

@@ -77,3 +77,16 @@ rollout:
   place_hover_clearance: 0.14
   place_drop_height_above_floor: 0.085
   place_release_duration: 0.30
+
+drive_upload:
+  enabled: false                  # true (--upload-drive): upload dataset directly to Google Drive
+  backend: "auto"                 # "auto" | "rclone" | "gdrive_api"
+  dest: ""                        # rclone target, e.g. "gdrive:mujoco_datasets/lerobot_output"
+  folder_id: ""                   # Google Drive folder ID (when backend="gdrive_api")
+  credentials: ""                 # Optional: custom rclone.conf or Google service account JSON
+  mode: "copy"                    # "copy" (safe, additive) | "sync" (mirror)
+  per_episode: false              # true (--drive-per-episode): incremental sync after every episode
+  archive: "none"                 # "none" | "tar.gz" | "zip"
+  delete_local: false             # true (--drive-delete-local): remove local copy after verified upload
+  transfers: 4                    # Parallel rclone transfer threads
+  dry_run: false

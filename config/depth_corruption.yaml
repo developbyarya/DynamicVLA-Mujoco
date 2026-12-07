@@ -1,0 +1,34 @@
+# Parameter modul korupsi depth (`depth_clean` -> `depth_sensor`)
+# STATUS: ASUMSI AWAL (belum dikalibrasi dari zip scene TransCG 13-16 GB).
+# Kalibrasi opsional: jalankan `python depth_corruption.py --calibrate <dir_scene_transcg>`
+# menggunakan selisih `depth1.png` vs `depth1-gt.png` pada mask objek.
+
+is_assumption: true
+calibrated_from: null
+
+# Rentang depth sensor valid (meter)
+min_valid_depth_m: 0.05
+max_valid_depth_m: 2.50
+
+# Derau umum untuk semua material
+global:
+  gaussian_noise_std_m: 0.002       # ASSUMPTION: 2 mm std Gaussian noise
+  edge_dropout_prob: 0.35           # ASSUMPTION: dropout pada piksel tepi objek
+  edge_grad_threshold_m: 0.015      # ASSUMPTION: gradien depth > 15 mm dianggap tepi loncatan
+
+# Korupsi khusus material kaca (transparan)
+glass:
+  type1_bg_replace_prob: 0.60       # ASSUMPTION: ~60% piksel mask objek diganti depth latar (tipe I)
+  type2_invalid_zero_prob: 0.20     # ASSUMPTION: ~20% piksel mask objek jadi 0 / tidak valid (tipe II)
+  # Sisa ~20% mempertahankan depth permukaan objek + derau Gaussian
+  spatial_patch_sigma_px: 2.5       # ASSUMPTION: korelasi spasial patch kegagalan kaca
+
+# Korupsi khusus material logam (spekular)
+metal:
+  specular_dropout_prob: 0.20       # ASSUMPTION: ~20% dropout di area highlight spekular
+  specular_cos_threshold: 0.85      # ASSUMPTION: |n . v| > 0.85 (normal dekat arah pandang ~31 deg)
+  spatial_patch_sigma_px: 1.5       # ASSUMPTION: korelasi spasial dropout logam
+
+# Material matte (hanya derau Gaussian + edge dropout global)
+matte:
+  extra_dropout_prob: 0.0

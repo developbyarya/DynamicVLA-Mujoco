@@ -1,0 +1,92 @@
+# Konfigurasi desain eksperimen pengambilan data polarimetrik (dikunci sesuai rencana)
+
+experiment_name: "polarimetric_grasp_mujoco"
+task_text: "pick up the object"     # Teks generik sama untuk semua episode (TIDAK boleh membocorkan material)
+
+# Daftar mesh objek (2 mesh dari TransCG hasil tools/reduce_transcg.py)
+# Setelah menjalankan tools/reduce_transcg.py pada transcg-info.zip, isi path folder model di bawah.
+meshes:
+  - name: "bottle"
+    dir: "assets/transcg_mini/bottle"
+  - name: "cup"
+    dir: "assets/transcg_mini/cup"
+
+# Objek kontrol opsional dari Google Scanned Objects (matte saja)
+optional_control_meshes: []
+
+# Tiga kondisi material berpasangan per seed pose (trajektori & fisika identik)
+materials: ["matte", "metal", "glass"]
+
+# Jumlah seed pose per mesh
+pilot_seeds_per_mesh: 10            # Pilot: 10 seed x 2 mesh x 3 material = 60 episode
+production_seeds_per_mesh: 100      # Produksi: 100 seed x 2 mesh x 3 material = 600 episode
+eval_seeds_per_mesh: 50             # Evaluasi tertutup: 50 pose baru x 2 mesh x 3 material = 300 rollout
+base_seed: 1000
+eval_base_seed: 90000
+
+# Pemisahan dataset berdasarkan pose seed (bukan episode, mencegah kebocoran antar pasangan material)
+splits:
+  train_ratio: 0.80
+  val_ratio: 0.10
+  test_ratio: 0.10
+  # Rentang pose khusus yang ditahan untuk uji generalisasi (opsional, misalnya x > 0.07)
+  heldout_pose_x_min: null
+
+# Area kerja & randomisasi pose objek (kotak 20x20 cm dalam jangkauan Panda)
+workspace:
+  table_z: 0.0
+  box_x_range: [-0.10, 0.10]        # 20 cm
+  box_y_range: [-0.10, 0.10]        # 20 cm
+  yaw_deg_range: [0.0, 360.0]
+  allow_lying_pose: true            # Berdiri tegak atau rebah sesuai kestabilan fisik
+  settle_seconds: 0.50
+
+# Randomisasi pencahayaan sedang per seed (identik untuk ketiga material pada seed yang sama)
+lighting:
+  is_assumption: true
+  light_pos_center: [0.0, 0.0, 2.2]
+  light_pos_jitter: [0.6, 0.6, 0.4]
+  diffuse_intensity_range: [0.65, 1.15]
+  specular_intensity_range: [0.25, 0.70]
+  ambient_range: [0.08, 0.22]
+
+# Parameter expert grasp (verifikasi fisika tidak boleh dilonggarkan)
+expert:
+  n_surface_points: 20000
+  friction_mu: 0.5                  # ASSUMPTION: koefisien gesek awal kerucut gesek (arctan 0.5 ~= 26.6 deg)
+  gripper_max_opening_m: 0.085      # Robotiq 2F-85 aktual di sim.py (85 mm)
+  gripper_width_margin_m: 0.005     # Margin 5 mm -> maks lebar antipodal 80 mm
+  min_grasp_width_m: 0.008
+  n_roll_angles: 16
+  max_approach_tilt_deg: 60.0       # Arah pendekatan dari belahan atas meja (<= 60 deg dari vertikal)
+  pregrasp_backoff_m: 0.10          # 10 cm mundur sepanjang arah pendekatan
+  top_k_verify: 30                  # 30 kandidat terbaik diuji fisika
+  # Kriteria verifikasi fisika keras (JANGAN dilonggarkan)
+  n_perturb_trials: 5
+  required_successes: 5             # Wajib 5/5
+  perturb_pos_m: 0.003              # +-3 mm
+  perturb_yaw_deg: 3.0              # +-3 deg
+  perturb_friction_scale: [0.8, 1.2]
+  perturb_mass_scale: [0.8, 1.2]
+  lift_target_m: 0.15               # Angkat 15 cm
+  shake_amplitude_m: 0.05           # Goyang +-5 cm
+  shake_cycles: 2                   # 2 kali
+  close_dwell_s: 0.5                # Tunggu 0.5 detik setelah tutup gripper
+  hold_duration_s: 1.0              # Tahan 1 detik
+  min_success_lift_m: 0.10          # Syarat sukses keras: objek terangkat >= 10 cm
+  require_both_fingers_contact: true
+
+# Pengaturan video & keluaran dataset
+output:
+  lerobot_dir: "data/lerobot_pol"
+  sidecar_dir: "data/pol_sidecar"
+  labels_file: "data/labels/episodes.jsonl"
+  splits_file: "data/labels/splits.json"
+  rgb_vcodec: "libsvtav1"
+  rgb_crf: 30
+  rgb_pix_fmt: "yuv420p"
+  # Pengaturan awal untuk polar_pol (diuji & dipilih lewat tools/compression_test.py di Tahap T8)
+  pol_vcodec: "libx264"
+  pol_crf: 12
+  pol_pix_fmt: "yuv444p"
+  depth_max_m: 2.0

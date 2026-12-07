@@ -1,0 +1,35 @@
+# Konfigurasi kamera & frekuensi perekaman terpusat
+# Resolusi & FPS dapat diubah dari satu file ini saja.
+
+fps: 20                             # Frekuensi kontrol & perekaman (Hz), substeps=25 @ dt=0.002s
+height: 240                         # Tinggi gambar (piksel)
+width: 320                          # Lebar gambar (piksel)
+
+# Pusat area kerja meja (di frame dunia, tepat di depan lengan Panda yang berada di y=-0.45)
+workspace_center_world: [0.0, 0.0, 0.04]
+
+cameras:
+  wrist:
+    mujoco_name: "wrist_cam"        # Sudah ada di sim.py (terpasang di gripper/base)
+    add_to_model: false
+    outputs: ["rgb", "depth_sensor"]
+
+  polar:
+    mujoco_name: "polar_cam"        # Ditambahkan oleh PolSimEnv
+    add_to_model: true
+    # Miring 55 deg dari normal meja (+Z), jarak 0.60 m dari pusat area kerja (dekat sudut Brewster kaca 56.3 deg)
+    tilt_from_vertical_deg: 55.0
+    azimuth_deg: 35.0               # Dari sisi kanan-depan area kerja (bebas halangan lengan robot di y=-0.45)
+    distance_m: 0.60
+    fovy: 50.0
+    outputs: ["rgb", "pol", "depth_sensor", "depth_clean", "raw_dofp"]
+
+  global:
+    mujoco_name: "global_cam"       # Ditambahkan oleh PolSimEnv
+    add_to_model: true
+    # Azimuth ~90 deg berbeda dari kamera polar (35 + 90 = 125 deg)
+    tilt_from_vertical_deg: 50.0
+    azimuth_deg: 125.0
+    distance_m: 0.72
+    fovy: 55.0
+    outputs: ["rgb", "depth_sensor"]

@@ -47,7 +47,21 @@ python data_collection/collect_lerobot.py --preview --place --object-count 3 --f
 # 6. Default (--objects omitted): targets ALL available objects (balanced round-robin across episodes;
 #    each episode strictly picks/grasps + lifts its designated target object)
 python data_collection/collect_lerobot.py --episodes 10 --fps 30 --gl-backend egl
+
+# 7. Upload directly to Google Drive via rclone (incremental per-episode + final sync)
+python data_collection/collect_lerobot.py --episodes 10 --fps 30 --gl-backend egl \
+  --drive-dest gdrive:mujoco_datasets/lerobot_run1 --drive-per-episode
 ```
+
+### Direct Google Drive Upload (`drive_uploader.py`)
+
+Both `collect_lerobot.py` and `collect_rgbd.py` support direct Google Drive upload via CLI flags or the `drive_upload:` block in `lerobot_config.yaml` / `config.yaml`:
+
+- **rclone backend (recommended for remote GPU servers):** configure once with `rclone config` (or copy `~/.config/rclone/rclone.conf` from your local machine), then pass `--drive-dest gdrive:folder/run1`.
+- **Google Drive API v3 backend:** pass `--drive-backend gdrive_api --drive-folder-id <FOLDER_ID> --drive-credentials /path/to/service_account.json`.
+- **Spot/preemptible GPU safety:** pass `--drive-per-episode` to sync incrementally after every episode.
+- **Archive & disk cleanup:** pass `--drive-archive tar.gz` (or `zip`) and optionally `--drive-delete-local` (deletes local files only after a verified successful upload).
+- **Standalone upload:** `python -m data_collection.drive_uploader --src data/lerobot_pol --dest gdrive:mujoco_datasets/pol`
 
 ### LeRobot v2.1 Output Layout
 

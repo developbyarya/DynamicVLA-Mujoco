@@ -41,6 +41,14 @@ PROJECT_ROOT = SCRIPT_DIR.parent
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
+from data_collection.drive_uploader import (
+    DriveUploadConfig,
+    add_drive_upload_args,
+    extract_drive_cli_overrides,
+    resolve_drive_upload_config,
+    upload_to_drive,
+    validate_drive_ready,
+)
 from data_collection.io_utils import (
     RGBDEpisodeWriter,
     SEG_BACKGROUND,
@@ -114,6 +122,7 @@ class CollectionPlan:
     object_mass: float | None
     collision: str | None
     scenarios: list[ObjectCountScenario]
+    drive_upload: DriveUploadConfig = DriveUploadConfig()
 
 
 def parse_max_objects_args(values: list[str] | str) -> list[int]:
@@ -563,6 +572,12 @@ def build_collection_plan(
             )
         )
 
+    drive_cfg = resolve_drive_upload_config(
+        yaml_cfg=raw.get("drive_upload") if isinstance(raw.get("drive_upload"), dict) else None,
+        cli_overrides=overrides.get("drive_upload") if isinstance(overrides.get("drive_upload"), dict) else None,
+        base_dir=base_dir,
+    )
+
     return CollectionPlan(
         sim_config_path=sim_cfg_path.resolve(),
         locked_belt_length=locked_belt_length,
@@ -590,6 +605,7 @@ def build_collection_plan(
         object_mass=object_mass,
         collision=collision,
         scenarios=scenarios,
+        drive_upload=drive_cfg,
     )
 
 
@@ -1011,6 +1027,9 @@ def _write_manifest(plan: CollectionPlan, episodes_meta: list[dict[str, Any]]) -
 
 def collect_dataset(plan: CollectionPlan) -> Path:
     """Execute the full collection plan across all configured object-count scenarios."""
+    if plan.drive_upload.enabled:
+        validate_drive_ready(plan.drive_upload)
+
     total_episodes = sum(sc.episodes for sc in plan.scenarios)
     print(
         f"[collect] Starting wrist_cam RGB-D collection -> {plan.output_dir}\n"
@@ -1029,12 +1048,21 @@ def collect_dataset(plan: CollectionPlan) -> Path:
             meta = collect_episode(plan, sc, ep_idx, ep_seed)
             episodes_meta.append(meta)
             _write_manifest(plan, episodes_meta)
+            if plan.drive_upload.enabled and plan.drive_upload.per_episode:
+                upload_to_drive(
+                    plan.output_dir,
+                    plan.drive_upload,
+                    allow_delete_local=False,
+                    use_archive=False,
+                )
             global_idx += 1
 
     manifest_path = _write_manifest(plan, episodes_meta)
     print(
         f"[collect] Done! Collected {len(episodes_meta)} episode(s). Manifest saved to {manifest_path}"
     )
+    if plan.drive_upload.enabled:
+        upload_to_drive(plan.output_dir, plan.drive_upload)
     return manifest_path
 
 
@@ -1212,6 +1240,7 @@ def build_arg_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Print the resolved collection plan and exit without running MuJoCo",
     )
+    add_drive_upload_args(ap)
     return ap
 
 
@@ -1251,6 +1280,7 @@ def main(argv: list[str] | None = None) -> int:
         "save_seg_vis": args.seg_vis,
         "strip_gripper_from_depth": args.strip_gripper,
         "skip_existing": args.skip_existing,
+        "drive_upload": extract_drive_cli_overrides(args),
     }
     plan = build_collection_plan(config_path=args.config, cli_overrides=cli_overrides)
 
@@ -1277,6 +1307,7 @@ def main(argv: list[str] | None = None) -> int:
             },
             "robot_motion": plan.motion,
             "scenarios": [asdict(sc) for sc in plan.scenarios],
+            "drive_upload": plan.drive_upload.to_dict(),
         }
         print(json.dumps(summary, indent=2))
         return 0
