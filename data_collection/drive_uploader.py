@@ -52,7 +52,7 @@ class DriveUploadConfig:
     delete_local: bool = False          # Delete local output only after verified successful upload
     transfers: int = 4                  # Parallel rclone transfers
     checkers: int = 8                   # Parallel rclone checkers
-    retries: int = 3                    # Number of retries on transient network failure
+    retries: int = 8                    # Number of retries on transient network/quota failure
     dry_run: bool = False               # Simulate upload without transferring files
 
     def resolved_backend(self) -> str:
@@ -131,7 +131,7 @@ def resolve_drive_upload_config(
     delete_local = bool(_pick("delete_local", False))
     transfers = max(1, int(_pick("transfers", 4)))
     checkers = max(1, int(_pick("checkers", 8)))
-    retries = max(1, int(_pick("retries", 3)))
+    retries = max(1, int(_pick("retries", 8)))
     dry_run = bool(_pick("dry_run", False))
 
     cfg = DriveUploadConfig(
@@ -341,8 +341,10 @@ def build_rclone_command(
         dest,
         "--transfers", str(cfg.transfers),
         "--checkers", str(cfg.checkers),
+        "--drive-chunk-size", "64M",
         "--retries", str(cfg.retries),
-        "--low-level-retries", "10",
+        "--retries-sleep", "30s",
+        "--low-level-retries", "20",
         "--stats-one-line",
         "--stats", "15s",
         "--stats-log-level", "NOTICE",

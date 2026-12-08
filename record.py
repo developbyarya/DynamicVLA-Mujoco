@@ -96,6 +96,30 @@ def build_lerobot_features(height: int, width: int) -> dict[str, dict[str, Any]]
     }
 
 
+def _build_rgb_encoder_config(
+    vcodec: str | None,
+    pix_fmt: str | None,
+    crf: int | None,
+) -> Any:
+    if not vcodec:
+        return None
+    try:
+        from lerobot.configs.video import RGBEncoderConfig
+
+        norm_vcodec = "h264" if str(vcodec) == "libx264" else ("hevc" if str(vcodec) == "libx265" else str(vcodec))
+        enc = RGBEncoderConfig(
+            vcodec=norm_vcodec,
+            pix_fmt=str(pix_fmt or "yuv444p"),
+            g=2,
+            crf=int(crf) if crf is not None else 6,
+        )
+        print(f"[record] Using LeRobot RGBEncoderConfig(vcodec={norm_vcodec}, pix_fmt={pix_fmt}, crf={crf}, g=2)")
+        return enc
+    except Exception as exc:
+        print(f"[record] Warning: gagal membangun RGBEncoderConfig ({exc}); memakai encoder bawaan.")
+        return None
+
+
 def create_lerobot_dataset(
     out_dir: Path,
     *,
@@ -124,24 +148,33 @@ def create_lerobot_dataset(
     if "use_videos" in sig.parameters:
         kwargs["use_videos"] = True
     if "rgb_encoder" in sig.parameters and vcodec:
-        try:
-            from lerobot.configs.video import RGBEncoderConfig
-
-            norm_vcodec = "h264" if str(vcodec) == "libx264" else ("hevc" if str(vcodec) == "libx265" else str(vcodec))
-            kwargs["rgb_encoder"] = RGBEncoderConfig(
-                vcodec=norm_vcodec,
-                pix_fmt=str(pix_fmt or "yuv444p"),
-                g=2,
-                crf=int(crf) if crf is not None else 6,
-            )
-            print(
-                f"[record] Using LeRobot RGBEncoderConfig(vcodec={norm_vcodec}, pix_fmt={pix_fmt}, crf={crf}, g=2)"
-            )
-        except Exception as exc:
-            print(f"[record] Warning: gagal membangun RGBEncoderConfig ({exc}); memakai encoder bawaan.")
+        enc = _build_rgb_encoder_config(vcodec, pix_fmt, crf)
+        if enc is not None:
+            kwargs["rgb_encoder"] = enc
     elif vcodec and "vcodec" in sig.parameters:
         kwargs["vcodec"] = vcodec
     return cls.create(**kwargs)
+
+
+def resume_lerobot_dataset(
+    out_dir: Path,
+    *,
+    repo_id: str = "local/polarimetric_grasp",
+    vcodec: str | None = "h264",
+    pix_fmt: str | None = "yuv444p",
+    crf: int | None = 6,
+) -> Any:
+    """Lanjutkan perekaman pada direktori LeRobotDataset v3 yang sudah ada."""
+    cls = _import_lerobot_dataset_cls()
+    if not hasattr(cls, "resume"):
+        raise RuntimeError("Versi LeRobot terpasang tidak menyediakan LeRobotDataset.resume().")
+    sig = inspect.signature(cls.resume)
+    kwargs: dict[str, Any] = {"repo_id": repo_id, "root": out_dir}
+    if "rgb_encoder" in sig.parameters and vcodec:
+        enc = _build_rgb_encoder_config(vcodec, pix_fmt, crf)
+        if enc is not None:
+            kwargs["rgb_encoder"] = enc
+    return cls.resume(**kwargs)
 
 
 def add_frame_compat(dataset: Any, frame: dict[str, Any], task_text: str) -> None:
@@ -222,7 +255,12 @@ def _compute_manifest_checksum(manifest: list[tuple[str, int]]) -> str:
 
 
 class _AsyncSidecarOffloader:
-    """Mengunggah batch sidecar .npz ke Google Drive secara asinkron lalu menghapus salinan lokal."""
+    """Mengunggah batch sidecar .npz ke Google Drive secara asinkron lalu menghapus salinan lokal.
+
+    Tahan terhadap galat sementara (mis. kuota API 403/jaringan): pada mode non-blocking,
+    file tetap aman di `staging_dir` dan otomatis dicoba ulang pada batch berikutnya tanpa
+    menghentikan perekaman simulasi selama ruang disk masih cukup.
+    """
 
     def __init__(self, sidecar_dir: Path, labels_file: Path, drive_cfg: Any) -> None:
         self.sidecar_dir = sidecar_dir
@@ -230,42 +268,41 @@ class _AsyncSidecarOffloader:
         self.labels_file = labels_file
         self.drive_cfg = drive_cfg
         self._thread: threading.Thread | None = None
-        self._errors: list[BaseException] = []
+        self._last_error: BaseException | None = None
         self.total_offloaded_files = 0
         self.total_offloaded_bytes = 0
 
-    def _raise_if_failed(self) -> None:
-        if self._errors:
-            err = self._errors[0]
-            raise RuntimeError(f"Background sidecar offload gagal: {err}") from err
-
-    def wait(self) -> None:
+    def wait(self, *, raise_on_error: bool = False) -> None:
         if self._thread is not None:
             self._thread.join()
             self._thread = None
-        self._raise_if_failed()
+        if raise_on_error and self._last_error is not None:
+            err = self._last_error
+            raise RuntimeError(f"Background sidecar offload gagal: {err}") from err
 
     def is_busy(self) -> bool:
         return self._thread is not None and self._thread.is_alive()
 
-    def submit_current(self, *, reason: str, blocking: bool = False) -> bool:
-        self._raise_if_failed()
-        # Pastikan tidak ada dua proses rclone berjalan bersamaan
-        if self._thread is not None:
-            self.wait()
+    def has_pending(self) -> bool:
+        return any(self.sidecar_dir.glob("ep_*.npz")) or (
+            self.staging_dir.exists() and any(self.staging_dir.glob("ep_*.npz"))
+        )
 
-        npz_files = sorted(self.sidecar_dir.glob("ep_*.npz"))
-        if not npz_files:
-            return False
+    def submit_current(self, *, reason: str, blocking: bool = False, max_attempts: int = 1) -> bool:
+        # Pastikan tidak ada dua proses rclone berjalan bersamaan; jangan gagalkan run di mode non-blocking
+        if self._thread is not None:
+            self.wait(raise_on_error=False)
 
         self.staging_dir.mkdir(parents=True, exist_ok=True)
-        batch_bytes = 0
-        staged: list[Path] = []
-        for src in npz_files:
-            batch_bytes += src.stat().st_size
+        for src in sorted(self.sidecar_dir.glob("ep_*.npz")):
             dst = self.staging_dir / src.name
             src.rename(dst)
-            staged.append(dst)
+
+        staged = sorted(self.staging_dir.glob("ep_*.npz"))
+        if not staged:
+            return False
+
+        batch_bytes = sum(p.stat().st_size for p in staged)
 
         # Snapshot labels file agar aman diunggah paralel sementara main thread menulis episode berikutnya
         labels_snap_dir = self.sidecar_dir.parent / "_labels_staging"
@@ -276,55 +313,78 @@ class _AsyncSidecarOffloader:
         free_before_gb = shutil.disk_usage(self.sidecar_dir).free / (1024**3)
         print(
             f"[record] Queued {len(staged)} sidecar file(s) ({batch_bytes / (1024**2):.1f} MB) "
-            f"for Drive offload ({reason}, free={free_before_gb:.2f} GB, blocking={blocking}) ..."
+            f"for Drive offload ({reason}, free={free_before_gb:.2f} GB, blocking={blocking}) ...",
+            flush=True,
         )
 
+        attempts = max(1, int(max_attempts))
+
         def _worker() -> None:
-            try:
-                upload_to_drive(
-                    self.staging_dir,
-                    self.drive_cfg,
-                    subdir="pol_sidecar",
-                    allow_delete_local=False,
-                    use_archive=False,
-                )
-                n_removed = 0
-                for p in staged:
-                    if p.exists():
-                        p.unlink()
-                        n_removed += 1
-                self.total_offloaded_files += n_removed
-                self.total_offloaded_bytes += batch_bytes
-                if (labels_snap_dir / self.labels_file.name).exists():
+            self._last_error = None
+            for attempt in range(1, attempts + 1):
+                try:
                     upload_to_drive(
-                        labels_snap_dir,
+                        self.staging_dir,
                         self.drive_cfg,
-                        subdir="labels",
+                        subdir="pol_sidecar",
                         allow_delete_local=False,
                         use_archive=False,
                     )
-                free_after_gb = shutil.disk_usage(self.sidecar_dir).free / (1024**3)
-                print(
-                    f"[record] Offloaded & deleted {n_removed} local sidecar file(s) "
-                    f"(cumulative={self.total_offloaded_files} files, "
-                    f"{self.total_offloaded_bytes / (1024**3):.2f} GB); "
-                    f"free disk: {free_before_gb:.2f} GB -> {free_after_gb:.2f} GB.",
-                    flush=True,
-                )
-            except BaseException as exc:  # noqa: BLE001
-                self._errors.append(exc)
-                print(f"[record] ERROR during sidecar offload: {exc}", file=sys.stderr, flush=True)
+                    n_removed = 0
+                    for p in staged:
+                        if p.exists():
+                            p.unlink()
+                            n_removed += 1
+                    self.total_offloaded_files += n_removed
+                    self.total_offloaded_bytes += batch_bytes
+                    if (labels_snap_dir / self.labels_file.name).exists():
+                        upload_to_drive(
+                            labels_snap_dir,
+                            self.drive_cfg,
+                            subdir="labels",
+                            allow_delete_local=False,
+                            use_archive=False,
+                        )
+                    free_after_gb = shutil.disk_usage(self.sidecar_dir).free / (1024**3)
+                    print(
+                        f"[record] Offloaded & deleted {n_removed} local sidecar file(s) "
+                        f"(cumulative={self.total_offloaded_files} files, "
+                        f"{self.total_offloaded_bytes / (1024**3):.2f} GB); "
+                        f"free disk: {free_before_gb:.2f} GB -> {free_after_gb:.2f} GB.",
+                        flush=True,
+                    )
+                    self._last_error = None
+                    return
+                except BaseException as exc:  # noqa: BLE001
+                    self._last_error = exc
+                    if attempt < attempts:
+                        sleep_s = 30 * attempt
+                        print(
+                            f"[record] WARNING: sidecar offload gagal (attempt {attempt}/{attempts}): {exc}. "
+                            f"Menunggu {sleep_s}s sebelum coba ulang ...",
+                            file=sys.stderr,
+                            flush=True,
+                        )
+                        time.sleep(sleep_s)
+                    else:
+                        print(
+                            f"[record] WARNING: sidecar offload tertunda sementara ({exc}); "
+                            f"{len(staged)} file tetap aman di {self.staging_dir} untuk dicoba ulang.",
+                            file=sys.stderr,
+                            flush=True,
+                        )
 
         if blocking:
             _worker()
-            self._raise_if_failed()
+            if self._last_error is not None:
+                raise RuntimeError(f"Sidecar offload blocking gagal setelah {attempts} percobaan: {self._last_error}") from self._last_error
         else:
             self._thread = threading.Thread(target=_worker, name="sidecar-offload", daemon=False)
             self._thread.start()
         return True
 
     def cleanup_staging_dirs(self) -> None:
-        self.wait()
+        self.wait(raise_on_error=False)
         if self.staging_dir.exists() and not any(self.staging_dir.iterdir()):
             self.staging_dir.rmdir()
         labels_snap_dir = self.sidecar_dir.parent / "_labels_staging"
@@ -347,6 +407,7 @@ def record_paired_dataset(
     sidecar_dtype: str | None = None,
     offload_sidecar_batch: int = 0,
     min_free_gb: float = 4.0,
+    resume: bool = False,
     drive_upload_overrides: dict[str, Any] | None = None,
     hf_upload_overrides: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
@@ -401,30 +462,72 @@ def record_paired_dataset(
     if not mesh_entries:
         raise ValueError("Tidak ada mesh terkonfigurasi di config/experiment.yaml atau --meshes.")
 
+    existing_records: list[dict[str, Any]] = []
+    resuming_active = bool(resume and labels_file.exists() and (sidecar_only or (lerobot_dir / "meta" / "info.json").exists()))
+    if resuming_active:
+        for ln in labels_file.read_text(encoding="utf-8").splitlines():
+            ln = ln.strip()
+            if ln:
+                existing_records.append(json.loads(ln))
+        print(f"[record] RESUME aktif: memuat {len(existing_records)} episode dari {labels_file}", flush=True)
+
     dataset = None
     if not sidecar_only:
-        dataset = create_lerobot_dataset(
-            lerobot_dir,
-            fps=fps,
-            height=height,
-            width=width,
-            vcodec=enc_vcodec,
-            pix_fmt=enc_pix_fmt,
-            crf=enc_crf,
-        )
+        if resuming_active:
+            dataset = resume_lerobot_dataset(
+                lerobot_dir,
+                vcodec=enc_vcodec,
+                pix_fmt=enc_pix_fmt,
+                crf=enc_crf,
+            )
+            if int(dataset.meta.total_episodes) != len(existing_records):
+                raise RuntimeError(
+                    f"Ketidakcocokan resume: LeRobotDataset memiliki {dataset.meta.total_episodes} episode, "
+                    f"tetapi {labels_file} berisi {len(existing_records)} baris."
+                )
+        else:
+            dataset = create_lerobot_dataset(
+                lerobot_dir,
+                fps=fps,
+                height=height,
+                width=width,
+                vcodec=enc_vcodec,
+                pix_fmt=enc_pix_fmt,
+                crf=enc_crf,
+            )
 
-    episode_id = 0
+    episode_id = len(existing_records)
     accepted_seeds_by_mesh: dict[str, list[int]] = {}
+    resumed_seeds_by_mesh: dict[str, list[int]] = {}
+    if resuming_active:
+        mesh_seed_mats: dict[tuple[str, int], set[str]] = {}
+        for rec in existing_records:
+            key = (str(rec["mesh"]), int(rec["seed"]))
+            mesh_seed_mats.setdefault(key, set()).add(str(rec["material"]))
+        expected_mats = set(materials)
+        for (m_name, s_val), mats in sorted(mesh_seed_mats.items()):
+            if mats != expected_mats:
+                raise RuntimeError(
+                    f"Seed resume tidak utuh untuk mesh={m_name} seed={s_val}: material={sorted(mats)}"
+                )
+            resumed_seeds_by_mesh.setdefault(m_name, []).append(s_val)
+
     rejection_counts: dict[str, Counter] = {}
-    sidecar_manifest: list[tuple[str, int]] = []
+    sidecar_manifest: list[tuple[str, int]] = [
+        (str(rec.get("sidecar_file", f"ep_{int(rec['episode_id']):06d}.npz")), -1)
+        for rec in existing_records
+    ]
     offloader = (
         _AsyncSidecarOffloader(sidecar_dir, labels_file, drive_cfg)
         if drive_cfg.enabled and (offload_sidecar_batch > 0 or min_free_gb > 0.0)
         else None
     )
+    if resuming_active and offloader is not None and offloader.has_pending():
+        offloader.submit_current(reason="resume_flush", blocking=False)
     t_start = time.perf_counter()
 
-    with labels_file.open("w", encoding="utf-8") as lbl_fh:
+    lbl_mode = "a" if resuming_active else "w"
+    with labels_file.open(lbl_mode, encoding="utf-8") as lbl_fh:
         for mesh_idx, m_entry in enumerate(mesh_entries):
             m_name = str(m_entry["name"])
             m_dir = Path(m_entry["dir"])
@@ -432,7 +535,19 @@ def record_paired_dataset(
                 m_dir = (PROJECT_ROOT / m_dir).resolve()
             scale = float(m_entry.get("scale", 1.0))
 
-            print(f"\n[record] === Mesh '{m_name}' ({m_dir}) | target {target_seeds} seeds x {len(materials)} materials ===")
+            accepted_seeds: list[int] = list(resumed_seeds_by_mesh.get(m_name, []))
+            rej_counter: Counter = Counter()
+            if len(accepted_seeds) >= target_seeds:
+                print(f"\n[record] === Mesh '{m_name}' sudah selesai ({len(accepted_seeds)}/{target_seeds} seeds), dilewati ===")
+                accepted_seeds_by_mesh[m_name] = accepted_seeds
+                rejection_counts[m_name] = rej_counter
+                continue
+
+            print(
+                f"\n[record] === Mesh '{m_name}' ({m_dir}) | target {target_seeds} seeds x {len(materials)} materials "
+                f"(resumed={len(accepted_seeds)}) ===",
+                flush=True,
+            )
             mesh, com_obj, _, _ = load_validated_mesh(m_dir, scale=scale, require_watertight=require_watertight)
             env = PolSimEnv(
                 mesh_dir=m_dir,
@@ -445,10 +560,9 @@ def record_paired_dataset(
                 seed=base_seed + mesh_idx * 10000,
             )
 
-            accepted_seeds: list[int] = []
-            rej_counter: Counter = Counter()
             max_trials = max(target_seeds * max_seed_attempts_factor, target_seeds + 10)
-            seed_cursor = base_seed + mesh_idx * 10000
+            default_start_seed = base_seed + mesh_idx * 10000
+            seed_cursor = (max(accepted_seeds) + 1) if accepted_seeds else default_start_seed
 
             try:
                 for _attempt in range(max_trials):
@@ -591,12 +705,12 @@ def record_paired_dataset(
                         and free_gb < min_free_gb
                     )
                     if need_low_disk_offload:
-                        # Tunggu upload sebelumnya (jika ada) lalu offload sisa sidecar secara blocking agar disk segera lega
-                        offloader.wait()
-                        offloader.submit_current(reason="low_disk", blocking=True)
+                        # Tunggu upload sebelumnya lalu offload sisa sidecar secara blocking dengan retry agar disk segera lega
+                        offloader.wait(raise_on_error=False)
+                        offloader.submit_current(reason="low_disk", blocking=True, max_attempts=3)
                     elif need_batch_offload:
                         # Mulai upload batch di latar belakang paralel dengan simulasi batch berikutnya
-                        offloader.submit_current(reason="batch", blocking=False)
+                        offloader.submit_current(reason="batch", blocking=False, max_attempts=1)
                     elif drive_cfg.enabled and drive_cfg.per_episode:
                         upload_to_drive(PROJECT_ROOT / "data", drive_cfg, allow_delete_local=False, use_archive=False)
             finally:
@@ -607,11 +721,12 @@ def record_paired_dataset(
 
     # Pastikan seluruh sisa sidecar terunggah & dibersihkan sebelum final upload
     if offloader is not None:
-        offloader.wait()
-        if offload_sidecar_batch > 0 or (
-            min_free_gb > 0.0 and (shutil.disk_usage(sidecar_dir).free / (1024**3)) < min_free_gb
+        offloader.wait(raise_on_error=False)
+        if offloader.has_pending() and (
+            offload_sidecar_batch > 0
+            or (min_free_gb > 0.0 and (shutil.disk_usage(sidecar_dir).free / (1024**3)) < min_free_gb)
         ):
-            offloader.submit_current(reason="final_flush", blocking=True)
+            offloader.submit_current(reason="final_flush", blocking=True, max_attempts=3)
         offloader.cleanup_staging_dirs()
 
     if dataset is not None and hasattr(dataset, "finalize"):
@@ -709,6 +824,11 @@ def _build_arg_parser() -> argparse.ArgumentParser:
         default=4.0,
         help="Ambang ruang disk bebas (GB) yang memicu offload & pembersihan sidecar lokal otomatis ke Drive",
     )
+    ap.add_argument(
+        "--resume",
+        action="store_true",
+        help="Lanjutkan perekaman dari episode terakhir di data/lerobot_pol & data/labels/episodes.jsonl",
+    )
     ap.add_argument("--allow-non-watertight", action="store_true", help="Izinkan mesh non-watertight (hanya untuk uji lokal)")
     add_drive_upload_args(ap)
     add_hf_upload_args(ap)
@@ -727,6 +847,7 @@ def main(argv: list[str] | None = None) -> int:
         sidecar_dtype=args.sidecar_dtype,
         offload_sidecar_batch=int(args.offload_sidecar_batch),
         min_free_gb=float(args.min_free_gb),
+        resume=bool(args.resume),
         require_watertight=not bool(args.allow_non_watertight),
         drive_upload_overrides=extract_drive_cli_overrides(args),
         hf_upload_overrides=extract_hf_cli_overrides(args),
