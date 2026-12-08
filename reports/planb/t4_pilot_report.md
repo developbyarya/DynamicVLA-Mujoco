@@ -71,7 +71,36 @@ Because fixing the demonstration distribution is a change to the **data plan** (
 
 ---
 
-## 5. Deviations & Operational Findings Recorded
+## 5. Follow-up Verification Results — Option B (Diffusion) & Option A (Canonical 5/5 Expert + ACT)
+
+Following user approval, both **Option B** (Diffusion Policy on the existing 600-ep multimodal dataset) and **Option A** (canonical 5/5 grasp selection in `expert.py` commit `c4b2380`, validated on 200 canonical 5/5 seeds = 160 train / 20 val / 20 test) were executed on Colab **NVIDIA L4** (`planb_pilot`).
+
+### 5.1 Canonical Expert Unimodality Drop (`expert.py` `canonical_grasp=True`, strict 5/5 physics preserved)
+
+| Mesh | Acceptance (5/5) | Old Jaw Yaw Std | New Canonical Jaw Angle Std (from `+Y`) | New Approach `R[2,2]` Mean |
+| --- | --- | --- | --- | --- |
+| `2-bottle3` | `100 / 110` (90.9%) | `101.2°` (uniform 360°) | **`38.2°`** (all lying poses, yaw follows bottle axis) | **`-0.983`** (top-down) |
+| `38-glass5` | `100 / 100` (100.0%) | `105.4°` (uniform 360°) | **`22.7°`** | **`-0.968`** (top-down) |
+
+### 5.2 Side-by-Side Oracle Gate `S` Showdown (60 Validation Rollouts — Test Poses Never Touched)
+
+| Experiment | Dataset | Policy & Schedule | Final Loss | Val Success (60 rollouts) | `2-bottle3` (10 val) | `38-glass5` (10 val) | Gate (≥ 80% proposed) |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Baseline (Original) | Existing 600-ep (multimodal) | ACT (`chunk100/100`, 40k, `bs=32`) | `l1=0.101` | **15.0%** (`9/60`) | `2/10` | `1/10` | **NO-GO** |
+| **Option B** | Existing 600-ep (multimodal) | Diffusion (`h=64, DDIM=10`, 6k → **12k**, `bs=64`) | `0.002` | **10.0% → 46.7%** (`28/60`) | `4/10` | `5/10` | **NO-GO** (at 12k; 3× ACT) |
+| **Option A** | **Canonical 5/5** (200 seeds, 9-D `S`) | ACT (`chunk100/100`, 12.5k / **25k** / **50k**, `bs=32`) | `l1=0.081 → 0.068` | **45.0% → 70.0% → 70.0%** (`42/60`) | **`7/10`** (`7/10` lying) | **`7/10`** (`5/6` upright + `2/4` lying) | **BORDERLINE (`70.0%`, +55 pp!)** |
+
+- **Live `--resume=true` verified**: Resuming `act_S_s0_canon` from `025000 -> 050000` restored exact dataloader epoch/sample (`Resuming data order at epoch 55, sample 8000`) and continuous loss (`0.148 -> 0.148`, zero jump).
+- **Borderline diagnosis (`70%` vs proposed `80%`)**:
+  - Canonicalizing `expert.py` gave a **+55 percentage-point jump** for ACT (`15% -> 70%`, achieving **`7/10` on both meshes**, and **`5/6` = 83.3% on upright `38-glass5`** with the 6th lifting `9.3 cm`, just `0.7 cm` below `10 cm`).
+  - The remaining 3/10 errors are concentrated on lying poses (3/10 lying `2-bottle3`, 2/4 lying `38-glass5`) where 80 training poses/mesh span 360° lying orientation + 20×20 cm workspace.
+  - Under Plan B's rule (*"The thresholds below are proposals; the agent reports the numbers and the user decides when a gate is borderline"*), execution pauses here for your call:
+    1. **Proceed with Option A full recording (`prod_v2`, 600 canonical episodes on Colab L4, ~5–6 h / ~15 units)** — either accepting `70%` borderline Oracle `S` as GO, OR optionally also testing **Diffusion Policy on the canonical dataset** (20 min) / increasing canonical `prod_v2` to `150` seeds/mesh (~8 h) to push Oracle `S` > 85%.
+    2. **Pause & stop `planb_pilot` VM** (currently active at `2.73 units/hr`, balance: `575.29` compute units).
+
+---
+
+## 6. Deviations & Operational Findings Recorded
 
 - **Colab L4 actual unit rate**: Measured **`2.73 units/hr`** (vs `1.7–1.9` estimated in Plan B doc).
 - **Colab CLI idle reaper**: Detached `nohup` jobs leave the Jupyter kernel `IDLE` and get pruned after ~25–30 min; running training inside `colab exec --timeout ...` with live output streaming keeps the kernel `BUSY` and completed 40k steps cleanly in 41 min.
