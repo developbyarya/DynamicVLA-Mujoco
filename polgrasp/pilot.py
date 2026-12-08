@@ -58,6 +58,10 @@ def run_t3_smoke_tests(
     for cond in ("S", "C1", "C2", "C3", "C4", "C5"):
         vdir = materialize_condition_dataset(lerobot_dir, labels_file, views_dir / f"view_{cond}", cond)
         out_dir = smoke_root / f"step1_{cond}"
+        if out_dir.exists():
+            import shutil
+
+            shutil.rmtree(out_dir, ignore_errors=True)
         cmd = build_lerobot_train_cmd(
             dataset_root=vdir,
             output_dir=out_dir,
@@ -67,7 +71,7 @@ def run_t3_smoke_tests(
             overrides={"steps": 1, "save_freq": 1, "batch_size": 2},
         )
         t0 = time.perf_counter()
-        rc = _run_subprocess_tee(cmd, out_dir / "smoke.log")
+        rc = _run_subprocess_tee(cmd, smoke_root / f"step1_{cond}.log")
         cond_results[cond] = {
             "returncode": rc,
             "ok": rc == 0,
@@ -94,7 +98,7 @@ def run_t3_smoke_tests(
             seed=0,
             resume_checkpoint=ckpt,
         )
-        rc_r = _run_subprocess_tee(cmd_res, c1_out / "smoke_resume.log")
+        rc_r = _run_subprocess_tee(cmd_res, smoke_root / "step1_C1_resume.log")
         resume_res = {"ok": rc_r == 0, "returncode": rc_r, "ckpt": str(ckpt)}
 
     rollout_res = run_smoke_rollout(experiment_config_path, repo_root=repo_root, max_steps=20)
@@ -151,7 +155,12 @@ def measure_speed_and_vram(
             overrides={"steps": n_steps, "save_freq": n_steps},
         )
         t0 = time.perf_counter()
-        rc = _run_subprocess_tee(cmd, out_dir / "bench.log")
+        if out_dir.exists():
+            import shutil
+
+            shutil.rmtree(out_dir, ignore_errors=True)
+        bench_log = bench_dir / f"bench_{cond}.log"
+        rc = _run_subprocess_tee(cmd, bench_log)
         dt = max(time.perf_counter() - t0, 1e-6)
 
         ckpt = _find_latest_checkpoint(out_dir)
@@ -160,7 +169,7 @@ def measure_speed_and_vram(
             ckpt_mb = sum(p.stat().st_size for p in ckpt.rglob("*") if p.is_file()) / (1024**2)
 
         # Parse peak VRAM if logged by LeRobot/PyTorch
-        log_txt = (out_dir / "bench.log").read_text(encoding="utf-8", errors="ignore")
+        log_txt = bench_log.read_text(encoding="utf-8", errors="ignore")
         vram_matches = re.findall(r"(\d+(?:\.\d+)?)\s*(?:GB|GiB)", log_txt)
         measurements["runs"][cond] = {
             "returncode": rc,

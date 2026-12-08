@@ -95,8 +95,32 @@ def check_python_version() -> dict[str, Any]:
     }
 
 
+def ensure_nvidia_egl_icd() -> str | None:
+    """Register NVIDIA hardware EGL ICD on Colab/Docker if libEGL_nvidia is present (10x+ faster MuJoCo)."""
+    icd_path = Path("/usr/share/glvnd/egl_vendor.d/10_nvidia.json")
+    if icd_path.is_file():
+        return str(icd_path)
+    for lib in (
+        Path("/usr/lib64-nvidia/libEGL_nvidia.so.0"),
+        Path("/usr/local/nvidia/lib64/libEGL_nvidia.so.0"),
+        Path("/usr/lib/x86_64-linux-gnu/libEGL_nvidia.so.0"),
+    ):
+        if lib.exists():
+            try:
+                icd_path.parent.mkdir(parents=True, exist_ok=True)
+                icd_path.write_text(
+                    json.dumps({"file_format_version": "1.0.0", "ICD": {"library_path": str(lib)}}) + "\n",
+                    encoding="utf-8",
+                )
+                return str(lib)
+            except OSError:
+                return None
+    return None
+
+
 def verify_mujoco_gl(height: int = 240, width: int = 320, n_frames: int = 20) -> dict[str, Any]:
     """Verify headless MuJoCo rendering with `MUJOCO_GL=egl`, falling back to `osmesa`."""
+    nvidia_icd = ensure_nvidia_egl_icd()
     results: dict[str, Any] = {}
     chosen_backend: str | None = None
 
@@ -138,6 +162,7 @@ def verify_mujoco_gl(height: int = 240, width: int = 320, n_frames: int = 20) ->
 
     return {
         "chosen_backend": chosen_backend,
+        "nvidia_egl_icd": nvidia_icd,
         "backends": results,
         "egl_vs_osmesa_speedup": slowdown,
     }

@@ -15,6 +15,7 @@ Enforces Plan B design rules:
 from __future__ import annotations
 
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -88,6 +89,7 @@ def build_lerobot_train_cmd(
     steps = int(act_cfg.get("steps", 100000))
     batch_size = int(act_cfg.get("batch_size", 16))
     save_freq = int(act_cfg.get("save_freq", 5000))
+    num_workers = int(act_cfg.get("num_workers", min(4, os.cpu_count() or 2)))
     chunk_size = int(act_cfg.get("chunk_size", 40))
     n_action_steps = int(act_cfg.get("n_action_steps", 20))
     lr = float(act_cfg.get("optimizer_lr", 1e-5))
@@ -122,10 +124,12 @@ def build_lerobot_train_cmd(
             f"--seed={int(seed)}",
             f"--steps={steps}",
             f"--batch_size={batch_size}",
+            f"--num_workers={num_workers}",
+            "--save_checkpoint=true",
             f"--save_freq={save_freq}",
-            "--eval_freq=0",
+            "--env_eval_freq=0",
             "--log_freq=200",
-            "--wandb.enable=false",
+            "--trackio.enable=false",
         ]
     )
     if train_episode_ids is not None:
@@ -217,17 +221,21 @@ def run_single_training(
     out_dir = drive_root / "outputs" / entry.policy / entry.condition / f"seed{entry.seed}"
     if entry.phase == "pilot":
         out_dir = drive_root / "pilot" / "outputs" / entry.run_id
-    out_dir.mkdir(parents=True, exist_ok=True)
-    log_path = out_dir / "train.log"
+    meta_dir = out_dir.parent / f"{out_dir.name}_meta"
+    meta_dir.mkdir(parents=True, exist_ok=True)
+    log_path = meta_dir / "train.log"
 
     # Check if resuming from an existing checkpoint
     latest_ckpt = _find_latest_checkpoint(out_dir)
     if latest_ckpt is not None:
         _assert_resume_supported(drive_root / "env")
         print(f"[train] Resuming {run_id} from checkpoint {latest_ckpt}")
+    elif out_dir.exists():
+        # Fresh run (no checkpoint yet): remove empty/stale dir so lerobot-train does not raise FileExistsError
+        shutil.rmtree(out_dir, ignore_errors=True)
 
     # Snapshot frozen config for this run & diff against prior main-grid runs (Rule 4)
-    run_cfg_path = out_dir / "run_config.json"
+    run_cfg_path = meta_dir / "run_config.json"
     act_effective = dict((train_cfg.get("policies") or {}).get("act") or {})
     act_effective.update(entry.overrides or {})
     run_cfg_snapshot = {

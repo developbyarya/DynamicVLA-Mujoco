@@ -153,14 +153,10 @@ def _make_planb_policy_fn(
     def _act(pol_obs: dict[str, np.ndarray], _step: int) -> np.ndarray:
         batch: dict[str, Any] = {}
         if condition == "S":
-            st = np.concatenate(
-                [
-                    np.asarray(pol_obs["observation.state"], dtype=np.float32).reshape(-1),
-                    np.asarray(pol_obs["observation.object_pose"], dtype=np.float32).reshape(-1),
-                ],
-                axis=0,
-            )
+            st = np.asarray(pol_obs["observation.state"], dtype=np.float32).reshape(-1)
+            env_st = np.asarray(pol_obs["observation.object_pose"], dtype=np.float32).reshape(-1)
             batch["observation.state"] = torch.from_numpy(st).float().unsqueeze(0).to(device)
+            batch["observation.environment_state"] = torch.from_numpy(env_st).float().unsqueeze(0).to(device)
         else:
             for k, v in pol_obs.items():
                 t = torch.from_numpy(np.asarray(v))

@@ -184,7 +184,7 @@ def _rewrite_info_and_stats_for_condition(
     condition: str,
     *,
     keep_image_keys: tuple[str, ...],
-    extra_state_dim: int = 0,
+    env_state_dim: int = 0,
 ) -> None:
     """Filter `meta/info.json` and `meta/stats.json` so `lerobot-train` sees ONLY condition keys."""
     src_meta = src_lerobot_dir / "meta"
@@ -199,13 +199,13 @@ def _rewrite_info_and_stats_for_condition(
             info["features"].pop(k, None)
     # Remove observation.ee_pose so policies only receive the exact Plan A/B observation.state
     info["features"].pop("observation.ee_pose", None)
-    if condition == "S" and extra_state_dim > 0:
-        st_feat = info["features"]["observation.state"]
-        base_dim = int(st_feat["shape"][0])
-        st_feat["shape"] = [base_dim + extra_state_dim]
-        names = list(st_feat.get("names") or [f"s{i}" for i in range(base_dim)])
-        names.extend(["obj_x", "obj_y", "obj_z", "obj_qw", "obj_qx", "obj_qy", "obj_qz"][:extra_state_dim])
-        st_feat["names"] = names
+    if condition == "S" and env_state_dim > 0:
+        # LeRobot ACT natively expects `observation.environment_state` when no images are provided
+        info["features"]["observation.environment_state"] = {
+            "dtype": "float32",
+            "shape": [int(env_state_dim)],
+            "names": ["obj_x", "obj_y", "obj_z", "obj_qw", "obj_qx", "obj_qy", "obj_qz"][:env_state_dim],
+        }
 
     (dst_meta / "info.json").write_text(json.dumps(info, indent=4) + "\n", encoding="utf-8")
 
@@ -227,6 +227,21 @@ def _rewrite_info_and_stats_for_condition(
                 shutil.copy2(s_item, d_item)
 
 
+def _copy_filtered_data_parquets(src_data_dir: Path, dst_data_dir: Path) -> None:
+    """Copy data parquets dropping `observation.ee_pose` and stale HF schema metadata."""
+    import pyarrow.parquet as pq
+
+    for pq_file in sorted(src_data_dir.rglob("*.parquet")):
+        rel = pq_file.relative_to(src_data_dir)
+        out_pq = dst_data_dir / rel
+        out_pq.parent.mkdir(parents=True, exist_ok=True)
+        table = pq.read_table(pq_file)
+        if "observation.ee_pose" in table.column_names:
+            table = table.drop(["observation.ee_pose"])
+        table = table.replace_schema_metadata(None)
+        pq.write_table(table, out_pq)
+
+
 def materialize_condition_dataset(
     src_lerobot_dir: Path,
     labels_file: Path,
@@ -237,10 +252,10 @@ def materialize_condition_dataset(
 ) -> Path:
     """Build a lightweight local LeRobot v3 condition view for `lerobot-train` subprocess.
 
-    - For C1, C2, C3, C4: symlinks video & parquet chunks (near-zero extra disk!) and
-      writes filtered `meta/info.json` + `meta/stats.json` keeping ONLY that condition's keys.
-    - For S (state-only oracle): appends 7-D `object_pose` from `labels_file` to
-      `observation.state` (8+7 = 15-D) in a local parquet copy with zero video keys.
+    - For C1, C2, C3, C4: symlinks video chunks (near-zero extra disk!), writes clean
+      data parquets matching filtered `meta/info.json` + `meta/stats.json`.
+    - For S (state-only oracle): writes 7-D `object_pose` from `labels_file` as
+      `observation.environment_state` alongside 8-D `observation.state` with zero video keys.
     - For C5 (RGB + shuffled P): re-indexes `observation.images.polar_pol` video metadata
       by mapping every episode to a deterministic donor episode from a DIFFERENT pose seed
       (`donor_seed != sample_seed`).
@@ -256,7 +271,11 @@ def materialize_condition_dataset(
     marker = out_view_dir / ".condition_ready.json"
     if marker.is_file():
         meta_m = json.loads(marker.read_text(encoding="utf-8"))
-        if meta_m.get("condition") == cond and meta_m.get("src") == str(src_lerobot_dir):
+        if (
+            meta_m.get("condition") == cond
+            and meta_m.get("src") == str(src_lerobot_dir)
+            and meta_m.get("view_schema") == 2
+        ):
             return out_view_dir
 
     if out_view_dir.exists():
@@ -273,7 +292,7 @@ def materialize_condition_dataset(
                 os.symlink(src_v, dst_videos / ik)
 
     if cond in ("C1", "C2", "C3", "C4"):
-        os.symlink(src_lerobot_dir / "data", out_view_dir / "data")
+        _copy_filtered_data_parquets(src_lerobot_dir / "data", out_view_dir / "data")
         _rewrite_info_and_stats_for_condition(
             src_lerobot_dir,
             out_view_dir,
@@ -281,34 +300,32 @@ def materialize_condition_dataset(
             keep_image_keys=spec["image_keys"],
         )
     elif cond == "S":
-        # Materialize parquet data with 15-D observation.state = [joint(8), object_pose(7)]
+        # Materialize parquet data with `observation.environment_state` = 7-D object_pose
         import pyarrow as pa
         import pyarrow.parquet as pq
 
         ep_meta = load_episode_metadata(Path(labels_file))
         src_data = src_lerobot_dir / "data"
         dst_data = out_view_dir / "data"
-        all_states: list[np.ndarray] = []
+        all_env_states: list[np.ndarray] = []
 
         for pq_file in sorted(src_data.rglob("*.parquet")):
             rel = pq_file.relative_to(src_data)
             out_pq = dst_data / rel
             out_pq.parent.mkdir(parents=True, exist_ok=True)
             table = pq.read_table(pq_file)
-            states = table.column("observation.state").to_pylist()
             ep_ids = table.column("episode_index").to_pylist()
-            merged = []
-            for st, ep_raw in zip(states, ep_ids):
+            env_poses = []
+            for ep_raw in ep_ids:
                 ep_i = int(ep_raw[0] if isinstance(ep_raw, list) else ep_raw)
-                pose = [float(x) for x in ep_meta[ep_i]["object_pose"]]
-                merged.append([float(x) for x in st] + pose)
-            arr = np.asarray(merged, dtype=np.float32)
-            all_states.append(arr)
-            col_idx = table.schema.get_field_index("observation.state")
-            new_col = pa.array(merged, type=pa.list_(pa.float32(), arr.shape[1]))
-            table = table.set_column(col_idx, "observation.state", new_col)
+                env_poses.append([float(x) for x in ep_meta[ep_i]["object_pose"]])
+            arr = np.asarray(env_poses, dtype=np.float32)
+            all_env_states.append(arr)
             if "observation.ee_pose" in table.column_names:
                 table = table.drop(["observation.ee_pose"])
+            env_col = pa.array(env_poses, type=pa.list_(pa.float32(), arr.shape[1]))
+            table = table.append_column("observation.environment_state", env_col)
+            table = table.replace_schema_metadata(None)
             pq.write_table(table, out_pq)
 
         _rewrite_info_and_stats_for_condition(
@@ -316,14 +333,14 @@ def materialize_condition_dataset(
             out_view_dir,
             cond,
             keep_image_keys=(),
-            extra_state_dim=7,
+            env_state_dim=7,
         )
-        # Update observation.state stats for the new 15-D vector
+        # Add observation.environment_state stats for normalization
         stats_path = out_view_dir / "meta" / "stats.json"
-        if stats_path.is_file() and all_states:
-            cat = np.concatenate(all_states, axis=0)
+        if stats_path.is_file() and all_env_states:
+            cat = np.concatenate(all_env_states, axis=0)
             stats = json.loads(stats_path.read_text(encoding="utf-8"))
-            stats["observation.state"] = {
+            stats["observation.environment_state"] = {
                 "min": cat.min(axis=0).tolist(),
                 "max": cat.max(axis=0).tolist(),
                 "mean": cat.mean(axis=0).tolist(),
@@ -336,7 +353,7 @@ def materialize_condition_dataset(
         import pyarrow as pa
         import pyarrow.parquet as pq
 
-        os.symlink(src_lerobot_dir / "data", out_view_dir / "data")
+        _copy_filtered_data_parquets(src_lerobot_dir / "data", out_view_dir / "data")
         _rewrite_info_and_stats_for_condition(
             src_lerobot_dir,
             out_view_dir,
@@ -348,7 +365,6 @@ def materialize_condition_dataset(
 
         ep_dir = out_view_dir / "meta" / "episodes"
         ep_parquets = sorted(ep_dir.rglob("*.parquet"))
-        # Gather all episodes' polar_pol video pointer columns
         pol_cols = [
             "videos/observation.images.polar_pol/chunk_index",
             "videos/observation.images.polar_pol/file_index",
@@ -390,7 +406,14 @@ def materialize_condition_dataset(
         )
 
     marker.write_text(
-        json.dumps({"condition": cond, "src": str(src_lerobot_dir), "created_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())})
+        json.dumps(
+            {
+                "condition": cond,
+                "src": str(src_lerobot_dir),
+                "view_schema": 2,
+                "created_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+            }
+        )
         + "\n",
         encoding="utf-8",
     )
