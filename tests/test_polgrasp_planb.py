@@ -31,6 +31,7 @@ from polgrasp.eval import (
     append_rollout_record,
     load_completed_rollout_keys,
 )
+from polgrasp.hf_sync import inspect_drive_prod_folder, sync_drive_prod_to_hf
 from polgrasp.manifest import (
     Manifest,
     atomic_write_json,
@@ -341,6 +342,41 @@ class TestPlanBDataEvalReportAndNotebooks(unittest.TestCase):
 
         # First code cell MUST be identical across all five notebooks
         self.assertEqual(len(set(setup_sources)), 1, "Shared setup cell diverged across notebooks!")
+
+    def test_hf_sync_preflight_dry_run_and_upload_notebook(self) -> None:
+        nb_path = PROJECT_ROOT / "notebooks" / "05_upload_hf.ipynb"
+        self.assertTrue(nb_path.is_file())
+        nb = json.loads(nb_path.read_text(encoding="utf-8"))
+        self.assertEqual(nb["nbformat"], 4)
+        self.assertNotIn("accelerator", nb["metadata"])  # CPU-only (0 GPU units)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            prod = Path(tmp) / "prod"
+            (prod / "lerobot_pol" / "meta").mkdir(parents=True)
+            (prod / "lerobot_pol" / "meta" / "info.json").write_text(
+                json.dumps({"total_episodes": 600, "total_frames": 54000, "codebase_version": "v3.0"}),
+                encoding="utf-8",
+            )
+            (prod / "labels").mkdir(parents=True)
+            (prod / "labels" / "episodes.jsonl").write_text('{"episode_id": 0}\n', encoding="utf-8")
+            (prod / "reports").mkdir(parents=True)
+            (prod / "reports" / "expert_stats.md").write_text("# stats\n", encoding="utf-8")
+
+            pre = inspect_drive_prod_folder(prod)
+            self.assertTrue(pre["lerobot_ready"])
+            self.assertEqual(pre["total_episodes"], 600)
+            self.assertEqual(pre["codebase_version"], "v3.0")
+
+            res = sync_drive_prod_to_hf(
+                drive_prod_dir=prod,
+                hf_repo="tester/polarimetric-grasp-mujoco",
+                upload_sidecar=True,
+                dry_run=True,
+            )
+            self.assertTrue(res["hf_upload"]["dry_run"])
+            self.assertEqual(res["hf_upload"]["repo_id"], "tester/polarimetric-grasp-mujoco")
+            self.assertEqual(res["hf_upload"]["sidecar_repo_id"], "tester/polarimetric-grasp-mujoco-sidecar")
+            self.assertEqual(res["hf_upload"]["tag"], "v3.0")
 
 
 if __name__ == "__main__":

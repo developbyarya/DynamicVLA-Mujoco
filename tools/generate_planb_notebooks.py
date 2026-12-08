@@ -394,6 +394,98 @@ print((DRIVE_ROOT / "report" / "planb_final_report.md").read_text())
                 ),
             ],
         ),
+        "05_upload_hf.ipynb": (
+            False,
+            [
+                _md_cell(
+                    "# Plan B Utility — `05_upload_hf`: Upload Dataset `prod` dari Google Drive ke Hugging Face Hub\n\n"
+                    "- **CPU-only (0 Colab GPU compute units!)** — pilih Runtime → Change runtime type → CPU.\n"
+                    "- Membaca langsung dari Google Drive ter-mount (`/content/drive/MyDrive/mujoco_pol/prod`).\n"
+                    "- Memakai `HfApi.upload_large_folder` (*resumable* jika sesi putus + akselerasi `hf-xet`).\n"
+                    "- Otomatis memastikan kartu dataset berlisensi `cc-by-nc-sa-4.0` (TransCG) dan membuat tag "
+                    "`codebase_version` (`v3.0`) agar bisa langsung dimuat lewat `LeRobotDataset(repo_id)`."
+                ),
+                _code_cell(
+                    """\
+# 1. Mount Google Drive, clone/pull repo, dan pasang huggingface_hub + hf-xet (CPU-only)
+import subprocess, sys
+from pathlib import Path
+
+REPO_URL = "https://github.com/developbyarya/DynamicVLA-Mujoco.git"
+REPO_DIR = Path("/content/DynamicVLA-Mujoco")
+DRIVE_PROD_DIR = Path("/content/drive/MyDrive/mujoco_pol/prod")
+
+try:
+    from google.colab import drive
+    drive.mount("/content/drive", force_remount=False)
+except ImportError:
+    print("[hf_sync] Not running in Colab; using local paths.")
+
+if not REPO_DIR.exists():
+    subprocess.run(["git", "clone", REPO_URL, str(REPO_DIR)], check=True)
+else:
+    subprocess.run(["git", "-C", str(REPO_DIR), "pull", "--ff-only"], check=False)
+
+if str(REPO_DIR) not in sys.path:
+    sys.path.insert(0, str(REPO_DIR))
+
+subprocess.run([sys.executable, "-m", "pip", "install", "-q", "-U", "huggingface_hub", "hf-xet"], check=True)
+"""
+                ),
+                _code_cell(
+                    """\
+# 2. Pre-flight check isi folder prod di Google Drive
+import json
+from polgrasp.hf_sync import inspect_drive_prod_folder
+
+preflight = inspect_drive_prod_folder(DRIVE_PROD_DIR)
+print(json.dumps(preflight, indent=2))
+"""
+                ),
+                _code_cell(
+                    """\
+# 3. Login Hugging Face (otomatis cek Colab Secret 'HF_TOKEN', atau tampilkan form login interaktif)
+from huggingface_hub import notebook_login
+from polgrasp.hf_sync import resolve_colab_hf_token
+
+if resolve_colab_hf_token():
+    print("HF_TOKEN terdeteksi dari Colab Secrets / environment.")
+else:
+    notebook_login()
+"""
+                ),
+                _code_cell(
+                    """\
+# 4. Jalankan upload resumable ke Hugging Face Hub (+ opsional buat arsip .tar Plan B T1 di Drive)
+import json
+from polgrasp.hf_sync import sync_drive_prod_to_hf
+
+HF_REPO = "USERNAME/polarimetric-grasp-mujoco"  # <-- GANTI dengan username HF Anda
+HF_PRIVATE = True                               # True = private, False = public
+UPLOAD_SIDECAR = False                          # Set True jika ingin ikut unggah ~55 GB pol_sidecar/ (ke repo '-sidecar')
+HF_SIDECAR_REPO = None                          # Default otomatis: f"{HF_REPO}-sidecar" jika UPLOAD_SIDECAR=True
+STAGE_LEROBOT_LOCALLY = True                    # Salin lerobot_pol (~14 GB) ke SSD lokal /content agar hashing & upload jauh lebih cepat
+PACK_PLANB_ARCHIVE = True                       # Sekaligus buat polarimetric_grasp_dataset.tar di Drive untuk Plan B T1!
+
+assert not HF_REPO.startswith("USERNAME/"), "Ganti HF_REPO dengan '<username-hf-anda>/polarimetric-grasp-mujoco' terlebih dahulu!"
+
+receipt = sync_drive_prod_to_hf(
+    drive_prod_dir=DRIVE_PROD_DIR,
+    hf_repo=HF_REPO,
+    hf_sidecar_repo=HF_SIDECAR_REPO,
+    private=HF_PRIVATE,
+    upload_sidecar=UPLOAD_SIDECAR,
+    include_labels=True,
+    include_reports=True,
+    stage_lerobot_locally=STAGE_LEROBOT_LOCALLY,
+    pack_planb_archive=PACK_PLANB_ARCHIVE,
+    dry_run=False,
+)
+print(json.dumps(receipt, indent=2))
+"""
+                ),
+            ],
+        ),
     }
 
     written: list[Path] = []
