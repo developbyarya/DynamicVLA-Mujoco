@@ -354,13 +354,23 @@ def run_setup_session(
     repo_dir: Path,
     dataset_archive: Path | None = None,
     local_data_dir: Path = Path("/content/data"),
+    assets_src_dir: Path | None = None,
     write_requirements_lock: bool = False,
 ) -> dict[str, Any]:
     """Single entry point called by the identical Cell 1 of all five Colab notebooks."""
+    repo_dir = Path(repo_dir)
+    # Link/copy reduced TransCG meshes from Drive if not present in the cloned repo (needed by PolSimEnv)
+    if assets_src_dir is not None and Path(assets_src_dir).is_dir():
+        dst_assets = repo_dir / "assets" / "transcg_mini"
+        if not dst_assets.exists():
+            dst_assets.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copytree(Path(assets_src_dir), dst_assets)
+            print(f"[setup] Copied reduced TransCG meshes -> {dst_assets}")
+
     env_dir = Path(drive_root) / "env"
     env_json = record_environment(
         env_dir,
-        repo_dir=Path(repo_dir),
+        repo_dir=repo_dir,
         write_requirements_lock=write_requirements_lock,
         run_gl_check=True,
         inspect_lerobot=True,

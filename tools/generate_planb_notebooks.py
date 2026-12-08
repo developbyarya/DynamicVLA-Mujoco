@@ -28,6 +28,7 @@ PINNED_COMMIT = "main"  # Pin to exact commit SHA after 00_setup passes
 REPO_DIR = Path("/content/DynamicVLA-Mujoco")
 DRIVE_ROOT = Path("/content/drive/MyDrive/mujoco_pol/planb")
 DATASET_ARCHIVE = Path("/content/drive/MyDrive/mujoco_pol/prod/polarimetric_grasp_dataset.tar")
+DRIVE_ASSETS_DIR = Path("/content/drive/MyDrive/mujoco_pol/prod/assets_transcg_mini")
 LOCAL_DATA_DIR = Path("/content/data")
 
 # 1. Mount Google Drive (Colab)
@@ -58,6 +59,7 @@ SESSION = run_setup_session(
     repo_dir=REPO_DIR,
     dataset_archive=DATASET_ARCHIVE if DATASET_ARCHIVE.is_file() else None,
     local_data_dir=LOCAL_DATA_DIR,
+    assets_src_dir=DRIVE_ASSETS_DIR if DRIVE_ASSETS_DIR.is_dir() else None,
 )
 print("Session ready:", SESSION)
 """
@@ -460,14 +462,12 @@ else:
 import json
 from polgrasp.hf_sync import sync_drive_prod_to_hf
 
-HF_REPO = "USERNAME/polarimetric-grasp-mujoco"  # <-- GANTI dengan username HF Anda
+HF_REPO = "developbyarya/polarimetric-grasp-mujoco"
 HF_PRIVATE = True                               # True = private, False = public
 UPLOAD_SIDECAR = False                          # Set True jika ingin ikut unggah ~55 GB pol_sidecar/ (ke repo '-sidecar')
 HF_SIDECAR_REPO = None                          # Default otomatis: f"{HF_REPO}-sidecar" jika UPLOAD_SIDECAR=True
 STAGE_LEROBOT_LOCALLY = True                    # Salin lerobot_pol (~14 GB) ke SSD lokal /content agar hashing & upload jauh lebih cepat
-PACK_PLANB_ARCHIVE = True                       # Sekaligus buat polarimetric_grasp_dataset.tar di Drive untuk Plan B T1!
-
-assert not HF_REPO.startswith("USERNAME/"), "Ganti HF_REPO dengan '<username-hf-anda>/polarimetric-grasp-mujoco' terlebih dahulu!"
+PACK_PLANB_ARCHIVE = False                      # Sudah dibuat (12,49 GB); set True jika ingin buat ulang arsip .tar di Drive
 
 receipt = sync_drive_prod_to_hf(
     drive_prod_dir=DRIVE_PROD_DIR,
