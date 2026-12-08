@@ -79,6 +79,7 @@ class ExpertConfig:
     min_success_lift_m: float = 0.10
     require_both_fingers_contact: bool = True
     require_watertight: bool = True
+    canonical_grasp: bool = True
 
     @classmethod
     def from_experiment_yaml(cls, exp_cfg: dict[str, Any]) -> ExpertConfig:
@@ -106,6 +107,7 @@ class ExpertConfig:
             hold_duration_s=float(e.get("hold_duration_s", 1.0)),
             min_success_lift_m=float(e.get("min_success_lift_m", 0.10)),
             require_both_fingers_contact=bool(e.get("require_both_fingers_contact", True)),
+            canonical_grasp=bool(e.get("canonical_grasp", True)),
         )
 
 
@@ -176,7 +178,8 @@ def sample_antipodal_pairs(
     """Ambil 20 ribu titik permukaan + normal lalu tembakkan sinar ke -n1 untuk pasangan antipodal."""
     import trimesh
 
-    pts, face_idx = trimesh.sample.sample_surface(mesh, int(cfg.n_surface_points), seed=int(rng.integers(0, 2**31)))
+    sample_rng = np.random.default_rng(42) if cfg.canonical_grasp else rng
+    pts, face_idx = trimesh.sample.sample_surface(mesh, int(cfg.n_surface_points), seed=int(sample_rng.integers(0, 2**31)))
     pts = np.asarray(pts, dtype=np.float64)
     normals = np.asarray(mesh.face_normals[face_idx], dtype=np.float64)
     normals /= np.linalg.norm(normals, axis=-1, keepdims=True) + 1e-12
@@ -187,7 +190,7 @@ def sample_antipodal_pairs(
 
     # Uji apakah ray intersector cepat (embree/rtree) tersedia; jika tidak, pakai cKDTree + uji sinar tepat
     n_rays = min(len(pts), 4000)
-    ray_indices = rng.choice(len(pts), size=n_rays, replace=False)
+    ray_indices = sample_rng.choice(len(pts), size=n_rays, replace=False)
     origins = pts[ray_indices] - 1e-4 * normals[ray_indices]
     dirs = -normals[ray_indices]
 
@@ -246,7 +249,7 @@ def sample_antipodal_pairs(
                 break
 
     if len(pairs) > max_pairs:
-        sel = rng.choice(len(pairs), size=max_pairs, replace=False)
+        sel = sample_rng.choice(len(pairs), size=max_pairs, replace=False)
         pairs = [pairs[int(i)] for i in sel]
     return pairs, pts
 
@@ -362,8 +365,16 @@ def generate_ranked_candidates(
             x_axis_obj = np.cross(y_axis_obj, z_axis_obj)
             x_axis_obj /= max(float(np.linalg.norm(x_axis_obj)), 1e-9)
             R_grasp_obj = np.column_stack([x_axis_obj, y_axis_obj, z_axis_obj])
-
             R_grasp_w = R_obj_w @ R_grasp_obj
+
+            if cfg.canonical_grasp:
+                # Hapus ambiguitas simetri 180 deg gripper paralel Robotiq 2F-85:
+                # pastikan sumbu tutup jari (+Y TCP di dunia) mengarah konsisten ke belahan +Y (+X bila sejajar X)
+                yw = R_grasp_w[:, 1]
+                if yw[1] < -1e-6 or (abs(yw[1]) <= 1e-6 and yw[0] < 0.0):
+                    R_grasp_obj = np.column_stack([-x_axis_obj, -y_axis_obj, z_axis_obj])
+                    R_grasp_w = R_obj_w @ R_grasp_obj
+
             approach_w = R_grasp_w[:, 2]
             if approach_w[2] > max_approach_z:
                 continue
@@ -381,7 +392,19 @@ def generate_ranked_candidates(
 
             quat_w = _rotmat_to_quat_wxyz(R_grasp_w)
             quat_o = _rotmat_to_quat_wxyz(R_grasp_obj)
-            score = -2.5 * com_dist + 1.0 * align_score + 0.5 * min(clear_m, 0.10) - 0.3 * (approach_w[2] + 1.0)
+            if cfg.canonical_grasp:
+                # Preferensi keluarga grasp kanonik unimodal (tetap diseleksi lewat verifikasi fisika 5/5):
+                # dekat CoM + pendekatan vertikal top-down + sumbu jari konsisten sejajar Y dunia
+                canonical_yaw_align = float(R_grasp_w[1, 1])  # >= 0 setelah kanonikalisasi 180 deg
+                score = (
+                    -12.0 * com_dist
+                    - 4.0 * (approach_w[2] + 1.0)
+                    + 3.0 * canonical_yaw_align
+                    + 1.0 * align_score
+                    + 0.5 * min(clear_m, 0.10)
+                )
+            else:
+                score = -2.5 * com_dist + 1.0 * align_score + 0.5 * min(clear_m, 0.10) - 0.3 * (approach_w[2] + 1.0)
             proposals.append(
                 GraspProposal(
                     pos_world=pos_w,
@@ -409,10 +432,16 @@ def generate_ranked_candidates(
         stats["passed_ik"] += 1
         cand.q_pregrasp = ik_pre.q
         cand.q_grasp = ik_gr.q
+        if cfg.canonical_grasp:
+            # Ringan utamakan konfigurasi sendi yang dekat dengan arm_home agar trajektori halus & konsisten
+            q_dist = float(np.linalg.norm(ik_gr.q - env.arm_home))
+            cand.init_score = float(cand.init_score - 0.4 * q_dist)
         ik_passed.append(cand)
         if len(ik_passed) >= cfg.top_k_verify:
             break
 
+    if cfg.canonical_grasp:
+        ik_passed.sort(key=lambda g: g.init_score, reverse=True)
     return ik_passed, stats
 
 
@@ -591,6 +620,10 @@ def plan_verified_grasp(
         cand.robustness_score = r_score
         best_k = max(best_k, k_ok)
         if k_ok >= cfg.required_successes:
+            if cfg.canonical_grasp:
+                # Pilih kandidat dengan skor kanonik tertinggi yang lulus verifikasi fisika keras 5/5
+                best_grasp = cand
+                break
             if best_grasp is None or r_score > best_grasp.robustness_score:
                 best_grasp = cand
                 # Sudah menemukan grasp 5/5 yang sangat kokoh; cek beberapa teratas lagi (maks 5) untuk memilih terbaik

@@ -200,11 +200,12 @@ def _rewrite_info_and_stats_for_condition(
     # Remove observation.ee_pose so policies only receive the exact Plan A/B observation.state
     info["features"].pop("observation.ee_pose", None)
     if condition == "S" and env_state_dim > 0:
-        # LeRobot ACT natively expects `observation.environment_state` when no images are provided
+        # LeRobot ACT/Diffusion natively expects `observation.environment_state` when no images are provided
+        env_names = ["obj_x", "obj_y", "obj_z", "obj_qw", "obj_qx", "obj_qy", "obj_qz", "mesh_bottle", "mesh_glass"]
         info["features"]["observation.environment_state"] = {
             "dtype": "float32",
             "shape": [int(env_state_dim)],
-            "names": ["obj_x", "obj_y", "obj_z", "obj_qw", "obj_qx", "obj_qy", "obj_qz"][:env_state_dim],
+            "names": env_names[:env_state_dim],
         }
 
     (dst_meta / "info.json").write_text(json.dumps(info, indent=4) + "\n", encoding="utf-8")
@@ -274,7 +275,7 @@ def materialize_condition_dataset(
         if (
             meta_m.get("condition") == cond
             and meta_m.get("src") == str(src_lerobot_dir)
-            and meta_m.get("view_schema") == 2
+            and meta_m.get("view_schema") == 3
         ):
             return out_view_dir
 
@@ -318,7 +319,10 @@ def materialize_condition_dataset(
             env_poses = []
             for ep_raw in ep_ids:
                 ep_i = int(ep_raw[0] if isinstance(ep_raw, list) else ep_raw)
-                env_poses.append([float(x) for x in ep_meta[ep_i]["object_pose"]])
+                rec = ep_meta[ep_i]
+                mesh_name = str(rec.get("mesh", ""))
+                mesh_oh = [1.0, 0.0] if "bottle" in mesh_name else [0.0, 1.0]
+                env_poses.append([float(x) for x in rec["object_pose"]] + mesh_oh)
             arr = np.asarray(env_poses, dtype=np.float32)
             all_env_states.append(arr)
             if "observation.ee_pose" in table.column_names:
@@ -333,7 +337,7 @@ def materialize_condition_dataset(
             out_view_dir,
             cond,
             keep_image_keys=(),
-            env_state_dim=7,
+            env_state_dim=9,
         )
         # Add observation.environment_state stats for normalization
         stats_path = out_view_dir / "meta" / "stats.json"
@@ -410,7 +414,7 @@ def materialize_condition_dataset(
             {
                 "condition": cond,
                 "src": str(src_lerobot_dir),
-                "view_schema": 2,
+                "view_schema": 3,
                 "created_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
             }
         )

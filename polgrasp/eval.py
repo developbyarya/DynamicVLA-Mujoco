@@ -127,16 +127,28 @@ def build_val_poses_from_labels(
 
 
 def _load_planb_act_bundle(checkpoint_dir: Path) -> tuple[Any, Any, Any, Any]:
-    """Load ACTPolicy + LeRobot 0.7.0 pre/postprocessors once (normalization & unnormalization)."""
+    """Load ACTPolicy or DiffusionPolicy + LeRobot 0.7.0 pre/postprocessors once."""
     import torch
-    from lerobot.policies.act.modeling_act import ACTPolicy
     from lerobot.policies.factory import make_pre_post_processors
 
     ckpt = Path(checkpoint_dir)
     if (ckpt / "pretrained_model").is_dir():
         ckpt = ckpt / "pretrained_model"
 
-    policy = ACTPolicy.from_pretrained(str(ckpt))
+    cfg_path = ckpt / "config.json"
+    p_type = "act"
+    if cfg_path.is_file():
+        p_type = str(json.loads(cfg_path.read_text(encoding="utf-8")).get("type", "act")).lower()
+
+    if p_type == "diffusion":
+        from lerobot.policies.diffusion.modeling_diffusion import DiffusionPolicy
+
+        policy = DiffusionPolicy.from_pretrained(str(ckpt))
+    else:
+        from lerobot.policies.act.modeling_act import ACTPolicy
+
+        policy = ACTPolicy.from_pretrained(str(ckpt))
+
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     policy.to(device)
     policy.eval()
@@ -173,6 +185,12 @@ def _make_planb_policy_fn(
         if condition == "S":
             st = np.asarray(pol_obs["observation.state"], dtype=np.float32).reshape(-1)
             env_st = np.asarray(pol_obs["observation.object_pose"], dtype=np.float32).reshape(-1)
+            # Match policy's expected environment_state dim (7-D pose or 9-D pose + 2-D mesh 1-hot)
+            env_feat = policy.config.input_features.get("observation.environment_state")
+            expected_dim = int(env_feat.shape[0]) if env_feat is not None else env_st.size
+            if expected_dim == 9 and env_st.size == 7:
+                mesh_oh = np.asarray(pol_obs.get("mesh_one_hot", [1.0, 0.0]), dtype=np.float32)
+                env_st = np.concatenate([env_st, mesh_oh], axis=0)
             batch["observation.state"] = torch.from_numpy(st).float()
             batch["observation.environment_state"] = torch.from_numpy(env_st).float()
         else:
@@ -204,6 +222,7 @@ def _run_oracle_s_rollout_fast(
     pose_entry: dict[str, Any],
     material: str,
     max_steps: int,
+    mesh_name: str = "",
     min_lift_m: float = 0.10,
     hold_duration_s: float = 1.0,
 ) -> dict[str, Any]:
@@ -212,6 +231,7 @@ def _run_oracle_s_rollout_fast(
     p_arr = np.asarray(pose_entry["object_pose"], dtype=np.float64)
     env.reset_seed(pose_seed, material=material, object_pose=(p_arr[:3], p_arr[3:7]), settle=False)
     init_z = float(env.get_object_pose()[0][2])
+    mesh_oh = np.array([1.0, 0.0] if "bottle" in str(mesh_name) else [0.0, 1.0], dtype=np.float32)
 
     hold_steps_req = max(1, int(round(hold_duration_s * env.pol_fps)))
     consec_hold = 0
@@ -229,6 +249,7 @@ def _run_oracle_s_rollout_fast(
         pol_obs = {
             "observation.state": state_vec,
             "observation.object_pose": np.concatenate([obj_pos, obj_quat]).astype(np.float32),
+            "mesh_one_hot": mesh_oh,
         }
         action = np.asarray(policy_fn(pol_obs, step_i), dtype=np.float32).reshape(8)
         env.step_control(action)
@@ -351,6 +372,7 @@ def evaluate_run(
                             pose_entry=pose_entry,
                             material=mat,
                             max_steps=max_steps,
+                            mesh_name=m_name,
                         )
                     else:
                         raw = run_single_rollout(
