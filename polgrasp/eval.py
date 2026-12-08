@@ -23,6 +23,7 @@ from typing import Any, Callable
 import numpy as np
 
 from polgrasp.manifest import Manifest, RunEntry
+from polgrasp.video import compose_rollout_frame, select_video_sample_keys, write_mp4_frames
 
 MATERIALS: tuple[str, ...] = ("matte", "metal", "glass")
 REQUIRED_ROLLOUT_FIELDS: tuple[str, ...] = (
@@ -225,8 +226,10 @@ def _run_oracle_s_rollout_fast(
     mesh_name: str = "",
     min_lift_m: float = 0.10,
     hold_duration_s: float = 1.0,
+    record_frames: list[np.ndarray] | None = None,
+    video_run_id: str = "act_S",
 ) -> dict[str, Any]:
-    """Fast state-only rollout for Oracle S (no camera rendering needed; identical physics & success rule)."""
+    """Fast state-only rollout for Oracle S (optional RGB video capture only when requested)."""
     pose_seed = int(pose_entry["pose_seed"])
     p_arr = np.asarray(pose_entry["object_pose"], dtype=np.float64)
     env.reset_seed(pose_seed, material=material, object_pose=(p_arr[:3], p_arr[3:7]), settle=False)
@@ -257,6 +260,23 @@ def _run_oracle_s_rollout_fast(
         obj_z = float(env.get_object_pose()[0][2])
         lift_m = obj_z - init_z
         max_lift_m = max(max_lift_m, lift_m)
+
+        if record_frames is not None:
+            g_rgb, _ = env.render_rgbd(camera=env.pol_cam_names["global"], width=env.pol_width, height=env.pol_height)
+            p_rgb, _ = env.render_rgbd(camera=env.pol_cam_names["polar"], width=env.pol_width, height=env.pol_height)
+            w_rgb, _ = env.render_rgbd(camera=env.pol_cam_names["wrist"], width=env.pol_width, height=env.pol_height)
+            hdr = f"{video_run_id} | {mesh_name} ({material}) seed={pose_seed} | step={step_i:03d} | lift={lift_m*100:+.1f}cm"
+            record_frames.append(
+                compose_rollout_frame(
+                    global_rgb=g_rgb,
+                    polar_rgb=p_rgb,
+                    wrist_rgb=w_rgb,
+                    polar_pol=None,
+                    header_text=hdr,
+                    panel_h=env.pol_height,
+                    panel_w=env.pol_width,
+                )
+            )
 
         contacts = env.get_object_contacts()
         if contacts["both_fingers"] and float(action[7]) > 0.5:
@@ -299,6 +319,109 @@ def _run_oracle_s_rollout_fast(
     }
 
 
+def _run_visual_rollout_with_video(
+    env: Any,
+    policy_fn: Callable[[dict[str, np.ndarray], int], np.ndarray],
+    *,
+    pose_entry: dict[str, Any],
+    material: str,
+    condition: str,
+    max_steps: int,
+    rollout_seed: int,
+    mesh_name: str,
+    video_run_id: str,
+    record_frames: list[np.ndarray],
+    min_lift_m: float = 0.10,
+    hold_duration_s: float = 1.0,
+    depth_max_m: float = 2.0,
+) -> dict[str, Any]:
+    """Run visual closed-loop rollout while recording a 2x2 HUD video frame per step."""
+    from train.condition_views import CONDITION_SPECS
+    from train.eval_policy import _build_policy_obs_dict
+
+    pose_seed = int(pose_entry["pose_seed"])
+    p_arr = np.asarray(pose_entry["object_pose"], dtype=np.float64)
+    env.reset_seed(pose_seed, material=material, object_pose=(p_arr[:3], p_arr[3:7]), settle=False)
+    init_z = float(env.get_object_pose()[0][2])
+
+    hold_steps_req = max(1, int(round(hold_duration_s * env.pol_fps)))
+    consec_hold = 0
+    time_to_success: int | None = None
+    grasp_attempt = False
+    ever_lifted = False
+    had_collision = False
+    max_lift_m = 0.0
+    include_polar = "observation.images.polar_pol" in CONDITION_SPECS[condition]["image_keys"]
+
+    for step_i in range(int(max_steps)):
+        obs = env.get_pol_observation(
+            sensor_seed=rollout_seed * 10000 + step_i,
+            include_polar=True,  # render polar_pol for the 2x2 inspection video
+            step_idx=step_i,
+        )
+        pol_obs = _build_policy_obs_dict(obs, condition, depth_max_m=depth_max_m)
+        action = np.asarray(policy_fn(pol_obs, step_i), dtype=np.float32).reshape(8)
+        env.step_control(action)
+
+        obj_z = float(env.get_object_pose()[0][2])
+        lift_m = obj_z - init_z
+        max_lift_m = max(max_lift_m, lift_m)
+
+        cams = obs["cameras"]
+        hdr = f"{video_run_id} ({condition}) | {mesh_name} ({material}) seed={pose_seed} | step={step_i:03d} | lift={lift_m*100:+.1f}cm"
+        record_frames.append(
+            compose_rollout_frame(
+                global_rgb=cams["global"]["rgb"],
+                polar_rgb=cams["polar"]["rgb"],
+                wrist_rgb=cams["wrist"]["rgb"],
+                polar_pol=cams["polar"].get("pol_img"),
+                header_text=hdr,
+                panel_h=env.pol_height,
+                panel_w=env.pol_width,
+            )
+        )
+
+        contacts = env.get_object_contacts()
+        if contacts["both_fingers"] and float(action[7]) > 0.5:
+            grasp_attempt = True
+        if lift_m >= 0.04 and contacts["both_fingers"]:
+            ever_lifted = True
+        if env.check_arm_table_collision():
+            had_collision = True
+
+        if lift_m >= min_lift_m and contacts["both_fingers"]:
+            consec_hold += 1
+            if consec_hold >= hold_steps_req and time_to_success is None:
+                time_to_success = step_i - hold_steps_req + 1
+                break
+        else:
+            consec_hold = 0
+
+    success = time_to_success is not None
+    if success:
+        failure_type = "success"
+    elif had_collision:
+        failure_type = "collision"
+    elif ever_lifted or grasp_attempt:
+        failure_type = "slip"
+    elif max_lift_m < 0.01:
+        failure_type = "miss"
+    else:
+        failure_type = "timeout"
+
+    return {
+        "pose_seed": pose_seed,
+        "material": material,
+        "condition": condition,
+        "success": bool(success),
+        "grasp_attempt": bool(grasp_attempt),
+        "time_to_success_steps": time_to_success,
+        "failure_type": failure_type,
+        "max_lift_m": float(max_lift_m),
+        "steps_executed": int(step_i + 1),
+    }
+
+
 def evaluate_run(
     manifest: Manifest,
     run_id: str,
@@ -310,6 +433,8 @@ def evaluate_run(
     materials: tuple[str, ...] = MATERIALS,
     checkpoint_override: Path | None = None,
     update_manifest: bool = True,
+    export_videos_dir: Path | None = None,
+    max_videos: int = 6,
 ) -> dict[str, Any]:
     """Evaluate a trained run in `PolSimEnv`, appending & fsyncing every rollout line immediately."""
     from pol_env import PolSimEnv
@@ -345,6 +470,12 @@ def evaluate_run(
     t0 = time.perf_counter()
     new_rollouts = 0
     loaded_bundle = _load_planb_act_bundle(ckpt)
+    video_keys = (
+        select_video_sample_keys(eval_data, materials=materials, max_videos=int(max_videos))
+        if export_videos_dir is not None and int(max_videos) > 0
+        else set()
+    )
+    exported_videos: list[str] = []
 
     for m_name, m_info in eval_data["meshes"].items():
         m_dir = Path(m_info["mesh_dir"])
@@ -365,6 +496,8 @@ def evaluate_run(
                     policy_fn = _make_planb_policy_fn(
                         ckpt, entry.condition, r_seed, loaded_bundle=loaded_bundle
                     )
+                    want_vid = (m_name, pose_id, mat) in video_keys
+                    vid_frames: list[np.ndarray] | None = [] if want_vid else None
                     if entry.condition == "S":
                         raw = _run_oracle_s_rollout_fast(
                             env,
@@ -373,6 +506,21 @@ def evaluate_run(
                             material=mat,
                             max_steps=max_steps,
                             mesh_name=m_name,
+                            record_frames=vid_frames,
+                            video_run_id=run_id,
+                        )
+                    elif want_vid and vid_frames is not None:
+                        raw = _run_visual_rollout_with_video(
+                            env,
+                            policy_fn,
+                            pose_entry=pose_entry,
+                            material=mat,
+                            condition=entry.condition,
+                            max_steps=max_steps,
+                            rollout_seed=r_seed,
+                            mesh_name=m_name,
+                            video_run_id=run_id,
+                            record_frames=vid_frames,
                         )
                     else:
                         raw = run_single_rollout(
@@ -384,6 +532,14 @@ def evaluate_run(
                             max_steps=max_steps,
                             rollout_seed=r_seed,
                         )
+                    if want_vid and vid_frames and export_videos_dir is not None:
+                        vid_name = f"{run_id}_{m_name}_{mat}_seed{pose_id}_{raw['failure_type']}.mp4"
+                        vid_path = write_mp4_frames(
+                            vid_frames,
+                            Path(export_videos_dir) / vid_name,
+                            fps=int(round(env.pol_fps)),
+                        )
+                        exported_videos.append(str(vid_path))
                     rec = {
                         "run_id": run_id,
                         "pose_id": pose_id,
@@ -420,6 +576,7 @@ def evaluate_run(
         "rollouts_expected": total_expected,
         "new_rollouts": new_rollouts,
         "seconds_per_rollout": round(elapsed / max(new_rollouts, 1), 3),
+        "exported_videos": exported_videos,
     }
 
 
@@ -431,6 +588,8 @@ def evaluate_pending(
     repo_root: Path,
     phases: tuple[str, ...] = ("main",),
     seeds: tuple[int, ...] | None = None,
+    export_videos_dir: Path | None = None,
+    max_videos_per_run: int = 6,
 ) -> list[dict[str, Any]]:
     """Main entry point for `03_eval.ipynb`: reset interrupted evals, then evaluate all `trained` runs."""
     manifest = Manifest.load(manifest_path)
@@ -452,6 +611,8 @@ def evaluate_pending(
             results_dir=results_dir,
             repo_root=repo_root,
             update_manifest=True,
+            export_videos_dir=export_videos_dir,
+            max_videos=max_videos_per_run,
         )
         summaries.append(res)
         print(f"[eval] Done {entry.run_id}: {res['rollouts_done']}/{res['rollouts_expected']} rollouts")

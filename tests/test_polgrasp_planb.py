@@ -39,6 +39,7 @@ from polgrasp.manifest import (
     diff_frozen_configs,
 )
 from polgrasp.report import generate_planb_report
+from polgrasp.video import compose_rollout_frame, select_video_sample_keys, write_mp4_frames
 
 
 class _FakeBaseDataset:
@@ -377,6 +378,31 @@ class TestPlanBDataEvalReportAndNotebooks(unittest.TestCase):
             self.assertEqual(res["hf_upload"]["repo_id"], "tester/polarimetric-grasp-mujoco")
             self.assertEqual(res["hf_upload"]["sidecar_repo_id"], "tester/polarimetric-grasp-mujoco-sidecar")
             self.assertEqual(res["hf_upload"]["tag"], "v3.0")
+
+    def test_video_sample_selection_and_mp4_export(self) -> None:
+        eval_data = {
+            "meshes": {
+                "2-bottle3": {"poses": [{"pose_seed": 1000 + i} for i in range(10)]},
+                "38-glass5": {"poses": [{"pose_seed": 2000 + i} for i in range(10)]},
+            }
+        }
+        sel = select_video_sample_keys(eval_data, max_videos=6)
+        self.assertEqual(len(sel), 6)
+        # Stratified across both meshes and all 3 materials
+        self.assertEqual({m for m, _p, _mat in sel}, {"2-bottle3", "38-glass5"})
+        self.assertEqual({mat for _m, _p, mat in sel}, {"matte", "metal", "glass"})
+
+        # Compose 2x2 frame and encode a short MP4
+        dummy = np.full((60, 80, 3), 128, dtype=np.uint8)
+        f_2x2 = compose_rollout_frame(
+            global_rgb=dummy, polar_rgb=dummy, wrist_rgb=dummy, polar_pol=dummy,
+            header_text="test_run | 2-bottle3 (glass) | step=001", panel_h=60, panel_w=80,
+        )
+        self.assertEqual(f_2x2.shape, (26 + 120, 160, 3))
+        with tempfile.TemporaryDirectory() as tmp:
+            out_mp4 = write_mp4_frames([f_2x2, f_2x2, f_2x2], Path(tmp) / "sample.mp4", fps=20)
+            self.assertTrue(out_mp4.is_file())
+            self.assertGreater(out_mp4.stat().st_size, 100)
 
 
 if __name__ == "__main__":

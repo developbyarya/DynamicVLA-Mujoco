@@ -408,6 +408,7 @@ def record_paired_dataset(
     offload_sidecar_batch: int = 0,
     min_free_gb: float = 4.0,
     resume: bool = False,
+    export_sample_videos: int = 6,
     drive_upload_overrides: dict[str, Any] | None = None,
     hf_upload_overrides: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
@@ -762,6 +763,23 @@ def record_paired_dataset(
         lines.append(f"| `{m_name}` | {len(acc)} / {target_seeds} | {sum(rc.values())} | `{dict(rc)}` |")
     (reports_dir / "expert_stats.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
 
+    # Ekspor beberapa video sampel validasi (default 6 MP4: 2 mesh x 3 material, bukan semua episode)
+    exported_videos: list[str] = []
+    if not sidecar_only and int(export_sample_videos) > 0:
+        try:
+            from tools.export_val_videos import export_dataset_sample_videos
+
+            exported_videos = export_dataset_sample_videos(
+                lerobot_dir=lerobot_dir,
+                labels_file=labels_file,
+                splits_file=splits_file,
+                split_name="val",
+                out_dir=reports_dir / "sample_videos",
+                max_videos=int(export_sample_videos),
+            )
+        except Exception as exc:
+            print(f"[record] Warning: gagal mengekspor video sampel ({exc})", file=sys.stderr, flush=True)
+
     drive_res = None
     if drive_cfg.enabled:
         # Unggah lerobot_pol, labels, dan reports secara terpisah (mode copy aman tidak menghapus sidecar di Drive)
@@ -829,6 +847,12 @@ def _build_arg_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Lanjutkan perekaman dari episode terakhir di data/lerobot_pol & data/labels/episodes.jsonl",
     )
+    ap.add_argument(
+        "--export-sample-videos",
+        type=int,
+        default=6,
+        help="Jumlah video MP4 sampel validasi yang diekspor ke reports/sample_videos/ (0 = nonaktif)",
+    )
     ap.add_argument("--allow-non-watertight", action="store_true", help="Izinkan mesh non-watertight (hanya untuk uji lokal)")
     add_drive_upload_args(ap)
     add_hf_upload_args(ap)
@@ -848,6 +872,7 @@ def main(argv: list[str] | None = None) -> int:
         offload_sidecar_batch=int(args.offload_sidecar_batch),
         min_free_gb=float(args.min_free_gb),
         resume=bool(args.resume),
+        export_sample_videos=int(args.export_sample_videos),
         require_watertight=not bool(args.allow_non_watertight),
         drive_upload_overrides=extract_drive_cli_overrides(args),
         hf_upload_overrides=extract_hf_cli_overrides(args),

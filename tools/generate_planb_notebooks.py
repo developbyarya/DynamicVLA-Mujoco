@@ -359,6 +359,8 @@ summaries = evaluate_pending(
     repo_root=REPO_DIR,
     phases=("main",),
     seeds=SEEDS,
+    export_videos_dir=DRIVE_ROOT / "videos",
+    max_videos_per_run=6,
 )
 print("Evaluated runs:", summaries)
 """
