@@ -126,28 +126,46 @@ def build_val_poses_from_labels(
     return out_file
 
 
+def _load_planb_act_bundle(checkpoint_dir: Path) -> tuple[Any, Any, Any, Any]:
+    """Load ACTPolicy + LeRobot 0.7.0 pre/postprocessors once (normalization & unnormalization)."""
+    import torch
+    from lerobot.policies.act.modeling_act import ACTPolicy
+    from lerobot.policies.factory import make_pre_post_processors
+
+    ckpt = Path(checkpoint_dir)
+    if (ckpt / "pretrained_model").is_dir():
+        ckpt = ckpt / "pretrained_model"
+
+    policy = ACTPolicy.from_pretrained(str(ckpt))
+    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    policy.to(device)
+    policy.eval()
+    preprocessor, postprocessor = make_pre_post_processors(
+        policy_cfg=policy.config,
+        pretrained_path=str(ckpt),
+    )
+    return policy, preprocessor, postprocessor, device
+
+
 def _make_planb_policy_fn(
     checkpoint_dir: Path,
     condition: str,
     rollout_seed: int,
+    *,
+    loaded_bundle: tuple[Any, Any, Any, Any] | None = None,
 ) -> Callable[[dict[str, np.ndarray], int], np.ndarray]:
-    """Load an ACT checkpoint from `checkpoint_dir` and adapt Oracle S / C1..C5 observations."""
+    """Build per-rollout inference closure using LeRobot pre/postprocessors and deterministic seed."""
     import torch
 
     torch.manual_seed(int(rollout_seed))
     if torch.cuda.is_available():
         torch.cuda.manual_seed_all(int(rollout_seed))
 
-    ckpt = Path(checkpoint_dir)
-    if (ckpt / "pretrained_model").is_dir():
-        ckpt = ckpt / "pretrained_model"
+    if loaded_bundle is not None:
+        policy, preprocessor, postprocessor, _device = loaded_bundle
+    else:
+        policy, preprocessor, postprocessor, _device = _load_planb_act_bundle(checkpoint_dir)
 
-    from lerobot.policies.act.modeling_act import ACTPolicy
-
-    policy = ACTPolicy.from_pretrained(str(ckpt))
-    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-    policy.to(device)
-    policy.eval()
     policy.reset()
 
     def _act(pol_obs: dict[str, np.ndarray], _step: int) -> np.ndarray:
@@ -155,21 +173,109 @@ def _make_planb_policy_fn(
         if condition == "S":
             st = np.asarray(pol_obs["observation.state"], dtype=np.float32).reshape(-1)
             env_st = np.asarray(pol_obs["observation.object_pose"], dtype=np.float32).reshape(-1)
-            batch["observation.state"] = torch.from_numpy(st).float().unsqueeze(0).to(device)
-            batch["observation.environment_state"] = torch.from_numpy(env_st).float().unsqueeze(0).to(device)
+            batch["observation.state"] = torch.from_numpy(st).float()
+            batch["observation.environment_state"] = torch.from_numpy(env_st).float()
         else:
             for k, v in pol_obs.items():
                 t = torch.from_numpy(np.asarray(v))
                 if k.startswith("observation.images."):
-                    t = t.permute(2, 0, 1).float().div(255.0).unsqueeze(0)
+                    # (H, W, C) uint8 -> (C, H, W) float32 [0..1]
+                    t = t.permute(2, 0, 1).float().div(255.0)
                 else:
-                    t = t.float().unsqueeze(0)
-                batch[k] = t.to(device)
+                    t = t.float()
+                batch[k] = t
+        pre_batch = preprocessor(batch)
         with torch.inference_mode():
-            act = policy.select_action(batch)
-        return act.squeeze(0).detach().cpu().numpy().astype(np.float32)
+            raw_act = policy.select_action(pre_batch)
+        unnorm_act = postprocessor(raw_act)
+        if hasattr(unnorm_act, "detach"):
+            arr = unnorm_act.detach().cpu().numpy()
+        else:
+            arr = np.asarray(unnorm_act)
+        return arr.reshape(-1).astype(np.float32)
 
     return _act
+
+
+def _run_oracle_s_rollout_fast(
+    env: Any,
+    policy_fn: Callable[[dict[str, np.ndarray], int], np.ndarray],
+    *,
+    pose_entry: dict[str, Any],
+    material: str,
+    max_steps: int,
+    min_lift_m: float = 0.10,
+    hold_duration_s: float = 1.0,
+) -> dict[str, Any]:
+    """Fast state-only rollout for Oracle S (no camera rendering needed; identical physics & success rule)."""
+    pose_seed = int(pose_entry["pose_seed"])
+    p_arr = np.asarray(pose_entry["object_pose"], dtype=np.float64)
+    env.reset_seed(pose_seed, material=material, object_pose=(p_arr[:3], p_arr[3:7]), settle=False)
+    init_z = float(env.get_object_pose()[0][2])
+
+    hold_steps_req = max(1, int(round(hold_duration_s * env.pol_fps)))
+    consec_hold = 0
+    time_to_success: int | None = None
+    grasp_attempt = False
+    ever_lifted = False
+    had_collision = False
+    max_lift_m = 0.0
+
+    for step_i in range(int(max_steps)):
+        base_obs = env.get_observation(cameras=[], step_idx=step_i)
+        st = base_obs["state"]
+        state_vec = np.concatenate([st["joint_pos"], np.array([st["gripper_pos"]], dtype=np.float32)]).astype(np.float32)
+        obj_pos, obj_quat = env.get_object_pose()
+        pol_obs = {
+            "observation.state": state_vec,
+            "observation.object_pose": np.concatenate([obj_pos, obj_quat]).astype(np.float32),
+        }
+        action = np.asarray(policy_fn(pol_obs, step_i), dtype=np.float32).reshape(8)
+        env.step_control(action)
+
+        obj_z = float(env.get_object_pose()[0][2])
+        lift_m = obj_z - init_z
+        max_lift_m = max(max_lift_m, lift_m)
+
+        contacts = env.get_object_contacts()
+        if contacts["both_fingers"] and float(action[7]) > 0.5:
+            grasp_attempt = True
+        if lift_m >= 0.04 and contacts["both_fingers"]:
+            ever_lifted = True
+        if env.check_arm_table_collision():
+            had_collision = True
+
+        if lift_m >= min_lift_m and contacts["both_fingers"]:
+            consec_hold += 1
+            if consec_hold >= hold_steps_req and time_to_success is None:
+                time_to_success = step_i - hold_steps_req + 1
+                break
+        else:
+            consec_hold = 0
+
+    success = time_to_success is not None
+    if success:
+        failure_type = "success"
+    elif had_collision:
+        failure_type = "collision"
+    elif ever_lifted or grasp_attempt:
+        failure_type = "slip"
+    elif max_lift_m < 0.01:
+        failure_type = "miss"
+    else:
+        failure_type = "timeout"
+
+    return {
+        "pose_seed": pose_seed,
+        "material": material,
+        "condition": "S",
+        "success": bool(success),
+        "grasp_attempt": bool(grasp_attempt),
+        "time_to_success_steps": time_to_success,
+        "failure_type": failure_type,
+        "max_lift_m": float(max_lift_m),
+        "steps_executed": int(step_i + 1),
+    }
 
 
 def evaluate_run(
@@ -217,6 +323,7 @@ def evaluate_run(
 
     t0 = time.perf_counter()
     new_rollouts = 0
+    loaded_bundle = _load_planb_act_bundle(ckpt)
 
     for m_name, m_info in eval_data["meshes"].items():
         m_dir = Path(m_info["mesh_dir"])
@@ -234,16 +341,27 @@ def evaluate_run(
                     if (m_name, pose_id, mat) in completed_keys:
                         continue
                     r_seed = pose_id * 10 + {"matte": 1, "metal": 2, "glass": 3}[mat]
-                    policy_fn = _make_planb_policy_fn(ckpt, entry.condition, r_seed)
-                    raw = run_single_rollout(
-                        env,
-                        policy_fn,
-                        pose_entry=pose_entry,
-                        material=mat,
-                        condition=entry.condition,
-                        max_steps=max_steps,
-                        rollout_seed=r_seed,
+                    policy_fn = _make_planb_policy_fn(
+                        ckpt, entry.condition, r_seed, loaded_bundle=loaded_bundle
                     )
+                    if entry.condition == "S":
+                        raw = _run_oracle_s_rollout_fast(
+                            env,
+                            policy_fn,
+                            pose_entry=pose_entry,
+                            material=mat,
+                            max_steps=max_steps,
+                        )
+                    else:
+                        raw = run_single_rollout(
+                            env,
+                            policy_fn,
+                            pose_entry=pose_entry,
+                            material=mat,
+                            condition=entry.condition,
+                            max_steps=max_steps,
+                            rollout_seed=r_seed,
+                        )
                     rec = {
                         "run_id": run_id,
                         "pose_id": pose_id,

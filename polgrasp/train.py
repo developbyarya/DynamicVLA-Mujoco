@@ -95,6 +95,7 @@ def build_lerobot_train_cmd(
     lr = float(act_cfg.get("optimizer_lr", 1e-5))
     lr_backbone = float(act_cfg.get("optimizer_lr_backbone", 1e-5))
     vision_backbone = str(act_cfg.get("vision_backbone", "resnet18"))
+    mixed_precision = str(act_cfg.get("mixed_precision", "no"))
 
     cmd = _resolve_lerobot_train_cmd()
     if resume_checkpoint is not None:
@@ -125,6 +126,7 @@ def build_lerobot_train_cmd(
             f"--steps={steps}",
             f"--batch_size={batch_size}",
             f"--num_workers={num_workers}",
+            f"--accelerator.mixed_precision={mixed_precision}",
             "--save_checkpoint=true",
             f"--save_freq={save_freq}",
             "--env_eval_freq=0",
