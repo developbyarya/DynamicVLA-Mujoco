@@ -100,9 +100,45 @@ Following user approval, both **Option B** (Diffusion Policy on the existing 600
 
 ---
 
-## 6. Deviations & Operational Findings Recorded
+## 6. Pilot Steps 3 & 4 on Canonical `prod_v2` (600 Episodes) — **GO (C1 Passed Perception Gate)**
 
+After recording the full 600-episode canonical 5/5 dataset (`prod_v2`, `train=160 / val=20 / test=20` pose seeds, LeRobot checksum `af3719594f6a98ae`), Pilot Step 3 (`chunk_size` & `steps` sweep on **validation split ONLY — 60 rollouts**, zero test poses touched) completed on NVIDIA L4 (`23 GB`, `bs=32`, `bf16`, `240×320`, Hardware EGL):
+
+### 6.1 `chunk_size / n_action_steps` & Step Schedule Selection (Validation Split, 60 Rollouts)
+
+| Run ID | Condition | `chunk / n_act` | Speed (L4) | `10k` / `12.5k` | `20k` / `25k` | **`30k`** | `40k` | `50k` | Best (`by_mesh` / `by_material`) |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `act_S_s0_canon` | `S` (Oracle) | **`100 / 100`** | `17.2 st/s` | `45.0%` (`27/60`) | **`70.0%`** (`42/60`) | — | — | `70.0%` | `2-bottle3 70.0%`, `38-glass5 70.0%` |
+| `act_S_s0_chunk30` | `S` (Oracle) | `30 / 30` | `15.9 st/s` | `45.0%` (`27/60`) | `65.0%` (`39/60`) | — | — | — | `2-bottle3 60.0%`, `38-glass5 70.0%` |
+| **`act_C1_s0_pilot100`** | **`C1` (RGB)** | **`100 / 100`** | **`3.85 st/s`** | `35.0%` (`21/60`) | `31.7%` (`19/60`) | **`40.0%` (`24/60`)** | `35.0%` (`21/60`) | `33.3%` (`20/60`) | `bottle 53.3%`, `glass5 26.7%` \| `matte 45%`, `metal 45%`, `glass 30%` |
+| `act_C1_s0_pilot30` | `C1` (RGB) | `30 / 30` | `4.00 st/s` | `25.0%` (`15/60`) | `28.3%` (`17/60`) | `31.7%` (`19/60`) | — | — | `bottle 36.7%`, `glass5 26.7%` \| `matte 35%`, `metal 30%`, `glass 30%` |
+
+### 6.2 Frozen Main-Grid Settings (`config/train.yaml` — Plan B T5)
+
+- **`chunk_size` / `n_action_steps`**: **`100 / 100`** (unanimous winner: `+5.0 pp` on Oracle `S` and `+8.3 pp` on visual `C1`).
+- **`steps`**: **`30,000`** (`22.2` epochs at `bs=32`; smallest step count after which `C1` validation success stops improving: peaked at `30k = 40.0%`, declined at `40k = 35.0%` & `50k = 33.3%`).
+- **`batch_size`**: **`32`** with **`bf16`** (peak VRAM `4.90 GB` on `C1`, `10.51 GB` on `C2`, `12.04 GB` on heaviest `C4` — fits L4 23 GB with >10 GB headroom).
+- **`image_size`**: **`240 × 320`** (full recorded resolution across all conditions).
+- **`save_freq`**: **`2,500`** (`~11–28 min` between checkpoints on L4; prunes to keep last 2 + final).
+- **`optimizer_lr` / `optimizer_lr_backbone`**: **`1.0e-5`** (LeRobot 0.7.0 default, constant LR, `scheduler=None`).
+- **Perception Gate (`C1`)**: **GO** (`40.0% >= 30%` proposed threshold, clear RGB degradation on transparent `glass 30%` vs `matte/metal 45%`). `C2` validation gate runs alongside Seed 0 Wave 1 per user approval (max 2 parallel L4 instances).
+
+### 6.3 Revised 15-Run Main Grid Compute Budget on L4 (`30k` steps, `bs=32, bf16`, `2.73 units/hr`)
+
+| Condition | Streams | Measured L4 Speed | Train Hours / Run | Eval Hours (300 rollouts) | Units / Run (`2.73/hr`) | 3 Seeds Units |
+| --- | --- | --- | --- | --- | --- | --- |
+| `C1` (RGB) | 3 | `3.85 steps/s` | `2.16 h` | `~0.75 h` | `~8.0 units` | `~24 units` |
+| `C3` / `C5` (RGB-P) | 4 | `~2.9 steps/s` | `~2.87 h` | `~0.95 h` | `~10.4 units` | `~62 units` (both) |
+| `C2` (RGB-D) | 6 | `1.70 steps/s` | `~4.90 h` | `~1.00 h` | `~16.1 units` | `~48 units` |
+| `C4` (RGB-D-P) | 7 | `1.45 steps/s` | `~5.75 h` | `~1.20 h` | `~19.0 units` | `~57 units` |
+| **Total (15 main runs)** | — | — | **~55.7 h** | **~14.6 h** | — | **~191 units** |
+
+---
+
+## 7. Deviations & Operational Findings Recorded
+
+- **Canonical 5/5 Expert (`prod_v2`)**: Approved by user after original multimodal dataset failed Oracle Gate `S` at `15.0%`; boosted Oracle `S` to `70.0%` and `C1` to `40.0%`.
 - **Colab L4 actual unit rate**: Measured **`2.73 units/hr`** (vs `1.7–1.9` estimated in Plan B doc).
-- **Colab CLI idle reaper**: Detached `nohup` jobs leave the Jupyter kernel `IDLE` and get pruned after ~25–30 min; running training inside `colab exec --timeout ...` with live output streaming keeps the kernel `BUSY` and completed 40k steps cleanly in 41 min.
+- **Parallel Wave 1 (`C2` + `C3`)**: User explicitly approved launching `C2` (with validation Perception Gate check) and `C3` in parallel across max 2 L4 instances right after `C1 30/30` finished.
+- **Reusing `act_C1_s0_pilot100` `030000` for `act_C1_s0`**: Verified identical seed (`0`), dataset split (`480` train eps), `chunk=100/100`, `bs=32`, `bf16`, and constant `lr=1e-5` (`scheduler: None`).
 - **LeRobot 0.7.0 pre/postprocessors**: `ACTPolicy.select_action()` requires `make_pre_post_processors(...)` for input normalization and action unnormalization (fixed in `polgrasp/eval.py`, commit `a8f735d`).
-- **Active Colab VM**: `planb_pilot` (L4) is kept alive per your request (`"don't stop the VM after this... report dulu"`). Tell me whether to run **Option B** right now on this live L4, switch to **Option A**, or **stop `planb_pilot`** to preserve compute units.

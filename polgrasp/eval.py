@@ -487,15 +487,47 @@ def evaluate_run(
             object_scale=float(m_info.get("scale", 1.0)),
         )
         try:
-            for pose_idx, pose_entry in enumerate(m_info["poses"]):
+            # For C5 (RGB + shuffled P), pre-render initial polar_pol per (pose_idx, mat)
+            # so every evaluation rollout receives a polarization image from a DIFFERENT pose seed
+            # (matching Plan B C5 training semantics: zero target-pose polarization signal).
+            c5_donor_pol: dict[tuple[int, str], np.ndarray] = {}
+            poses_list = list(m_info["poses"])
+            if entry.condition == "C5" and len(poses_list) >= 2:
+                for p_i, p_e in enumerate(poses_list):
+                    p_seed = int(p_e.get("pose_seed", p_i))
+                    p_arr = np.asarray(p_e["object_pose"], dtype=np.float64)
+                    for mat in materials:
+                        env.reset_seed(p_seed, material=mat, object_pose=(p_arr[:3], p_arr[3:7]), settle=False)
+                        obs_init = env.get_pol_observation(
+                            sensor_seed=p_seed * 10000 + {"matte": 1, "metal": 2, "glass": 3}[mat],
+                            include_polar=True,
+                            step_idx=0,
+                        )
+                        c5_donor_pol[(p_i, mat)] = obs_init["cameras"]["polar"]["pol_img"].copy()
+
+            for pose_idx, pose_entry in enumerate(poses_list):
                 pose_id = int(pose_entry.get("pose_seed", pose_idx))
                 for mat in materials:
                     if (m_name, pose_id, mat) in completed_keys:
                         continue
                     r_seed = pose_id * 10 + {"matte": 1, "metal": 2, "glass": 3}[mat]
-                    policy_fn = _make_planb_policy_fn(
+                    base_policy_fn = _make_planb_policy_fn(
                         ckpt, entry.condition, r_seed, loaded_bundle=loaded_bundle
                     )
+                    if entry.condition == "C5" and len(poses_list) >= 2:
+                        donor_idx = (pose_idx + max(1, len(poses_list) // 3)) % len(poses_list)
+                        if donor_idx == pose_idx:
+                            donor_idx = (pose_idx + 1) % len(poses_list)
+                        donor_img = c5_donor_pol[(donor_idx, mat)]
+
+                        def _c5_wrapped(obs_dict: dict[str, np.ndarray], step_i: int, _fn=base_policy_fn, _img=donor_img) -> np.ndarray:
+                            patched = dict(obs_dict)
+                            patched["observation.images.polar_pol"] = _img
+                            return _fn(patched, step_i)
+
+                        policy_fn = _c5_wrapped
+                    else:
+                        policy_fn = base_policy_fn
                     want_vid = (m_name, pose_id, mat) in video_keys
                     vid_frames: list[np.ndarray] | None = [] if want_vid else None
                     if entry.condition == "S":

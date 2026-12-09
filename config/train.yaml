@@ -78,14 +78,17 @@ augmentation:
 policies:
   act:
     policy_type: "act"
-    batch_size: 16                   # Mulai 8, naikkan sesuai VRAM di pilot (Phase 1) lalu kunci
-    steps: 100000                    # Referensi dokumen ACT; finalisasi dari validation split di Phase 1
-    chunk_size: 40                   # Uji terhadap default (100) pada Oracle S & Pilot (20 fps -> 40 = 2s)
-    n_action_steps: 20               # VERIFY_ON_SERVER & pilih di Phase 1
+    batch_size: 32                   # Frozen in Plan B T4 pilot (fits heaviest C4 at 12.04 GB / 23 GB L4)
+    steps: 30000                     # Frozen in Plan B T4 pilot (C1 val peaked at 30k=40.0%, declined at 40k/50k)
+    save_freq: 2500                  # ~11-28 min per ckpt on L4 (keeps last 2 + final)
+    chunk_size: 100                  # Frozen in Plan B T4 pilot (beats 30/30 on both Oracle S +5pp & C1 +8.3pp)
+    n_action_steps: 100              # Frozen in Plan B T4 pilot (matches 90-step median episode at 20 fps)
+    mixed_precision: "bf16"          # Frozen in Plan B T4 pilot (L4 hardware bf16)
+    num_workers: 6
     vision_backbone: "resnet18"
-    pretrained_backbone_weights: "ResNet18_Weights.IMAGENET1K_V1"  # VERIFY_ON_SERVER
-    optimizer_lr: 1.0e-5             # VERIFY_ON_SERVER (default ACTConfig)
-    optimizer_lr_backbone: 1.0e-5    # VERIFY_ON_SERVER
+    pretrained_backbone_weights: "ResNet18_Weights.IMAGENET1K_V1"
+    optimizer_lr: 1.0e-5             # LeRobot 0.7.0 ACTConfig default (constant LR, scheduler=None)
+    optimizer_lr_backbone: 1.0e-5
 
   diffusion:
     policy_type: "diffusion"
