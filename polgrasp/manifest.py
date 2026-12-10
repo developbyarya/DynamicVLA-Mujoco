@@ -107,6 +107,14 @@ class RunEntry:
     env: str | None = None
     split_file: str | None = None
     encoder: str | None = None  # Plan C VLA only: "frozen" | "trainable"
+    # Update 1 dual-worker coordinator fields (only local coordinator writes manifest.json)
+    worker: str | None = None  # "colab-l4" | "vast-4090"
+    gpu: str | None = None
+    assigned_at: str | None = None
+    gpu_hours: float | None = None
+    cost: dict[str, Any] | None = None  # {"unit": "colab_units" | "usd", "amount": float}
+    dataset_sha256: str | None = None
+    artifacts_pulled: bool = False
     failure_reason: str | None = None
     overrides: dict[str, Any] = field(default_factory=dict)
     updated_at: str = field(default_factory=_utc_iso)
@@ -124,6 +132,13 @@ class RunEntry:
             "env": self.env,
             "split_file": self.split_file,
             "encoder": self.encoder,
+            "worker": self.worker,
+            "gpu": self.gpu,
+            "assigned_at": self.assigned_at,
+            "gpu_hours": self.gpu_hours,
+            "cost": copy.deepcopy(self.cost),
+            "dataset_sha256": self.dataset_sha256,
+            "artifacts_pulled": bool(self.artifacts_pulled),
             "failure_reason": self.failure_reason,
             "overrides": copy.deepcopy(self.overrides),
             "updated_at": self.updated_at,
@@ -163,6 +178,13 @@ class RunEntry:
             env=data.get("env"),
             split_file=data.get("split_file"),
             encoder=data.get("encoder"),
+            worker=data.get("worker"),
+            gpu=data.get("gpu"),
+            assigned_at=data.get("assigned_at"),
+            gpu_hours=data.get("gpu_hours"),
+            cost=copy.deepcopy(data.get("cost")),
+            dataset_sha256=data.get("dataset_sha256"),
+            artifacts_pulled=bool(data.get("artifacts_pulled", False)),
             failure_reason=data.get("failure_reason"),
             overrides=dict(data.get("overrides") or {}),
             updated_at=str(data.get("updated_at") or _utc_iso()),
