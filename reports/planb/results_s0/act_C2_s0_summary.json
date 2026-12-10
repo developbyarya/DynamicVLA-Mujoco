@@ -1,0 +1,27 @@
+{
+  "n": 300,
+  "success": 99,
+  "rate": 0.33,
+  "by_mesh": {
+    "2-bottle3": "44/150 (29.3%)",
+    "38-glass5": "55/150 (36.7%)"
+  },
+  "by_material": {
+    "matte": "34/100 (34.0%)",
+    "metal": "31/100 (31.0%)",
+    "glass": "34/100 (34.0%)"
+  },
+  "failure_types": {
+    "slip": 161,
+    "success": 99,
+    "timeout": 7,
+    "miss": 33
+  },
+  "run_id": "act_C2_s0",
+  "condition": "C2",
+  "seed": 0,
+  "gpu": "NVIDIA L4",
+  "train_seconds": 15683.2,
+  "steps_per_sec": 1.91,
+  "eval_seconds": 2664.5
+}

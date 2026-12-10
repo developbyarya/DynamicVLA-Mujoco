@@ -1,0 +1,27 @@
+{
+  "n": 300,
+  "success": 98,
+  "rate": 0.3267,
+  "by_mesh": {
+    "2-bottle3": "43/150 (28.7%)",
+    "38-glass5": "55/150 (36.7%)"
+  },
+  "by_material": {
+    "matte": "33/100 (33.0%)",
+    "metal": "36/100 (36.0%)",
+    "glass": "29/100 (29.0%)"
+  },
+  "failure_types": {
+    "success": 98,
+    "slip": 144,
+    "timeout": 10,
+    "miss": 48
+  },
+  "run_id": "act_C3_s0",
+  "condition": "C3",
+  "seed": 0,
+  "gpu": "Tesla T4",
+  "resumed_from_step": 27500,
+  "resume_train_seconds": 4340.3,
+  "eval_seconds": 5728.7
+}
