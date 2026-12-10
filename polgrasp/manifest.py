@@ -46,6 +46,7 @@ ALLOWED_TRANSITIONS: dict[str, frozenset[str]] = {
 
 MAIN_CONDITIONS: tuple[str, ...] = ("C1", "C2", "C3", "C4", "C5")
 ALL_CONDITIONS: tuple[str, ...] = ("S", "C1", "C2", "C3", "C4", "C5")
+VLA_CONDITIONS: tuple[str, ...] = ("V1", "V3a", "V3b", "V5")
 
 
 def _utc_iso() -> str:
@@ -105,6 +106,7 @@ class RunEntry:
     )
     env: str | None = None
     split_file: str | None = None
+    encoder: str | None = None  # Plan C VLA only: "frozen" | "trainable"
     failure_reason: str | None = None
     overrides: dict[str, Any] = field(default_factory=dict)
     updated_at: str = field(default_factory=_utc_iso)
@@ -121,6 +123,7 @@ class RunEntry:
             "eval": copy.deepcopy(self.eval),
             "env": self.env,
             "split_file": self.split_file,
+            "encoder": self.encoder,
             "failure_reason": self.failure_reason,
             "overrides": copy.deepcopy(self.overrides),
             "updated_at": self.updated_at,
@@ -159,6 +162,7 @@ class RunEntry:
             eval=eval_defaults,
             env=data.get("env"),
             split_file=data.get("split_file"),
+            encoder=data.get("encoder"),
             failure_reason=data.get("failure_reason"),
             overrides=dict(data.get("overrides") or {}),
             updated_at=str(data.get("updated_at") or _utc_iso()),
@@ -461,6 +465,80 @@ def create_planb_manifest(
         runs=entries,
         frozen_config=frozen_config,
         metadata={"grid_order": "gate -> pilot -> seed-major (C1..C5 per seed)"},
+    )
+    if save:
+        manifest.save()
+    return manifest
+
+
+def create_planc_manifest(
+    path: Path,
+    *,
+    seeds: tuple[int, ...] = (0,),
+    include_encoder_factor: bool = True,
+    better_v3_condition: str = "V3a",
+    frozen_config: str | None = "config/vla_train.yaml",
+    split_file: str | None = "labels/splits.json",
+    eval_rollouts_expected: int = 300,
+    save: bool = True,
+) -> Manifest:
+    """Create the Plan C SmolVLA manifest (frozen encoder V1/V3a/V3b/V5 + optional trainable factor)."""
+    entries: list[RunEntry] = []
+
+    for seed in seeds:
+        conds = VLA_CONDITIONS if int(seed) == 0 else ("V1", better_v3_condition)
+        for cond in conds:
+            entries.append(
+                RunEntry(
+                    run_id=f"smolvla_{cond}_frozen_s{seed}",
+                    policy="smolvla",
+                    condition=cond,
+                    seed=int(seed),
+                    phase="main",
+                    encoder="frozen",
+                    split_file=split_file,
+                    eval={
+                        "rollouts_done": 0,
+                        "rollouts_expected": int(eval_rollouts_expected),
+                        "result_file": None,
+                        "eval_split": "test",
+                    },
+                )
+            )
+
+    if include_encoder_factor:
+        for cond in ("V1", better_v3_condition):
+            entries.append(
+                RunEntry(
+                    run_id=f"smolvla_{cond}_trainable_s0",
+                    policy="smolvla",
+                    condition=cond,
+                    seed=0,
+                    phase="encoder_factor",
+                    encoder="trainable",
+                    split_file=split_file,
+                    eval={
+                        "rollouts_done": 0,
+                        "rollouts_expected": int(eval_rollouts_expected),
+                        "result_file": None,
+                        "eval_split": "test",
+                    },
+                )
+            )
+
+    manifest = Manifest(
+        path=Path(path),
+        runs=entries,
+        schema_version="planc-v1",
+        frozen_config=frozen_config,
+        metadata={
+            "grid_order": "main (V1, V3a, V3b, V5 frozen s0) -> encoder_factor (trainable) -> conditional seeds",
+            "camera_map": {
+                "wrist": "observation.images.camera1",
+                "polar": "observation.images.camera2",
+                "global": "observation.images.camera3",
+            },
+        },
     )
     if save:
         manifest.save()

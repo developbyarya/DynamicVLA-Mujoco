@@ -112,6 +112,7 @@ After recording the full 600-episode canonical 5/5 dataset (`prod_v2`, `train=16
 | `act_S_s0_chunk30` | `S` (Oracle) | `30 / 30` | `15.9 st/s` | `45.0%` (`27/60`) | `65.0%` (`39/60`) | — | — | — | `2-bottle3 60.0%`, `38-glass5 70.0%` |
 | **`act_C1_s0_pilot100`** | **`C1` (RGB)** | **`100 / 100`** | **`3.85 st/s`** | `35.0%` (`21/60`) | `31.7%` (`19/60`) | **`40.0%` (`24/60`)** | `35.0%` (`21/60`) | `33.3%` (`20/60`) | `bottle 53.3%`, `glass5 26.7%` \| `matte 45%`, `metal 45%`, `glass 30%` |
 | `act_C1_s0_pilot30` | `C1` (RGB) | `30 / 30` | `4.00 st/s` | `25.0%` (`15/60`) | `28.3%` (`17/60`) | `31.7%` (`19/60`) | — | — | `bottle 36.7%`, `glass5 26.7%` \| `matte 35%`, `metal 30%`, `glass 30%` |
+| **`act_C2_s0`** | **`C2` (RGB-D)** | **`100 / 100`** | **`1.92 st/s`** | — | — | **`40.0%` (`24/60`)** | — | — | `bottle 56.7%`, `glass5 23.3%` \| `matte 35%`, `metal 50%`, `glass 35%` (`miss 13→4`) |
 
 ### 6.2 Frozen Main-Grid Settings (`config/train.yaml` — Plan B T5)
 
@@ -121,7 +122,7 @@ After recording the full 600-episode canonical 5/5 dataset (`prod_v2`, `train=16
 - **`image_size`**: **`240 × 320`** (full recorded resolution across all conditions).
 - **`save_freq`**: **`2,500`** (`~11–28 min` between checkpoints on L4; prunes to keep last 2 + final).
 - **`optimizer_lr` / `optimizer_lr_backbone`**: **`1.0e-5`** (LeRobot 0.7.0 default, constant LR, `scheduler=None`).
-- **Perception Gate (`C1`)**: **GO** (`40.0% >= 30%` proposed threshold, clear RGB degradation on transparent `glass 30%` vs `matte/metal 45%`). `C2` validation gate runs alongside Seed 0 Wave 1 per user approval (max 2 parallel L4 instances).
+- **Perception Gate (`C1` & `C2`)**: **GO (PASSED)** — `C1 = 40.0%` (`>= 30%`) and `C2 = 40.0%` (`>= C1`, exact match; `miss` failures dropped from `13` to `4`, `metal` improved `45% → 50%`).
 
 ### 6.3 Revised 15-Run Main Grid Compute Budget on L4 (`30k` steps, `bs=32, bf16`, `2.73 units/hr`)
 
