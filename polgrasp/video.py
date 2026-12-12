@@ -127,7 +127,8 @@ def write_mp4_frames(
             arr = np.ascontiguousarray(fr[:h_even, :w_even, :3], dtype=np.uint8)
             proc.stdin.write(arr.tobytes())
         proc.stdin.close()
-        _, err = proc.communicate()
+        err = proc.stderr.read() if proc.stderr is not None else b""
+        proc.wait()
         if proc.returncode != 0:
             raise RuntimeError(f"ffmpeg failed (rc={proc.returncode}): {err.decode(errors='ignore')[-400:]}")
         return out_mp4

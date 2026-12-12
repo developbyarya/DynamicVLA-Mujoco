@@ -1,0 +1,45 @@
+{
+  "run_id": "smolvla_V5_s0",
+  "policy": "smolvla",
+  "condition": "V5",
+  "seed": 0,
+  "encoder": "frozen",
+  "steps": 12500,
+  "batch_size": 32,
+  "n_action_steps": 50,
+  "dtype": "bfloat16",
+  "n": 300,
+  "success": 62,
+  "rate": 0.2067,
+  "by_mesh": {
+    "2-bottle3": "13/150 (8.7%)",
+    "38-glass5": "49/150 (32.7%)"
+  },
+  "by_material": {
+    "matte": "20/100 (20.0%)",
+    "metal": "18/100 (18.0%)",
+    "glass": "24/100 (24.0%)"
+  },
+  "failure_types": {
+    "slip": 134,
+    "miss": 90,
+    "timeout": 14,
+    "success": 62
+  },
+  "val_per_group_error": {
+    "n_frames": 256,
+    "arm_l1": 0.02313,
+    "gripper_l1": 0.04254,
+    "arm_mse": 0.004257,
+    "gripper_mse": 0.0303
+  },
+  "seconds_per_rollout": 10.434,
+  "worker": "vast-4090",
+  "gpu": "NVIDIA GeForce RTX 4090",
+  "driver": "580.126.09",
+  "git_sha": "b09f909",
+  "reused_pilot_ckpt": false,
+  "train_seconds": 5146.3,
+  "eval_seconds": 3130.2,
+  "gpu_hours": 2.299
+}

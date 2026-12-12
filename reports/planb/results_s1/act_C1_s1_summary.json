@@ -1,0 +1,31 @@
+{
+  "n": 300,
+  "success": 92,
+  "rate": 0.3067,
+  "by_mesh": {
+    "2-bottle3": "52/150 (34.7%)",
+    "38-glass5": "40/150 (26.7%)"
+  },
+  "by_material": {
+    "matte": "30/100 (30.0%)",
+    "metal": "31/100 (31.0%)",
+    "glass": "31/100 (31.0%)"
+  },
+  "failure_types": {
+    "success": 92,
+    "slip": 162,
+    "timeout": 6,
+    "miss": 40
+  },
+  "run_id": "act_C1_s1",
+  "condition": "C1",
+  "seed": 1,
+  "worker": "colab-l4",
+  "gpu": "NVIDIA L4",
+  "driver": "580.82.07",
+  "git_sha": "b09f909",
+  "dataset_sha256": "9fc388424238c5a731d4195ff2a0ff33b683fe43df01fac91963b2aead1dddc5",
+  "train_seconds": 7780.9,
+  "eval_seconds": 2606.8,
+  "gpu_hours": 2.885
+}

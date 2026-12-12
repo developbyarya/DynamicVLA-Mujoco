@@ -213,7 +213,13 @@ def encode_pol_hsv_rgb(polar_pol_u8: np.ndarray, polar_rgb_u8: np.ndarray) -> np
 
 
 def _generate_hsv_videos_for_v3b(src_lerobot_dir: Path, dst_video_dir: Path) -> None:
-    """Decode `polar_pol` + `polar_rgb` MP4s and encode lossless-grade `polar_pol_hsv` MP4s."""
+    """Decode `polar_pol` + `polar_rgb` MP4s and encode lossless-grade `polar_pol_hsv` MP4s.
+
+    Note: In LeRobot v3, `polar_pol` (CRF 6 yuv444p) and `polar_rgb` can have different MP4
+    shard counts (e.g. 40 vs 4 files) while containing the exact same sequential frames.
+    We therefore stream `polar_rgb` continuously across its sorted shards and write output
+    shards matching `polar_pol`'s exact chunk/file layout so `episodes/*.parquet` indices match.
+    """
     import av
 
     src_pol_root = src_lerobot_dir / "videos" / "observation.images.polar_pol"
@@ -222,17 +228,27 @@ def _generate_hsv_videos_for_v3b(src_lerobot_dir: Path, dst_video_dir: Path) -> 
         raise FileNotFoundError(f"Missing polar_pol or polar_rgb videos under {src_lerobot_dir / 'videos'}")
 
     pol_files = sorted(src_pol_root.rglob("*.mp4"))
+    rgb_files = sorted(src_rgb_root.rglob("*.mp4"))
+    if not pol_files or not rgb_files:
+        raise FileNotFoundError("Empty polar_pol or polar_rgb video directories")
+
+    if all((dst_video_dir / p.relative_to(src_pol_root)).is_file() for p in pol_files):
+        return
+
+    def _iter_rgb_frames():
+        for rgb_mp4 in rgb_files:
+            with av.open(str(rgb_mp4)) as c_rgb:
+                for f_rgb in c_rgb.decode(video=0):
+                    yield f_rgb.to_ndarray(format="rgb24")
+
+    rgb_iter = _iter_rgb_frames()
+    total_pol = 0
     for pol_mp4 in pol_files:
         rel = pol_mp4.relative_to(src_pol_root)
-        rgb_mp4 = src_rgb_root / rel
-        if not rgb_mp4.is_file():
-            raise FileNotFoundError(f"Matching polar_rgb video missing: {rgb_mp4}")
         out_mp4 = dst_video_dir / rel
         out_mp4.parent.mkdir(parents=True, exist_ok=True)
-        if out_mp4.is_file() and out_mp4.stat().st_size > 0:
-            continue
 
-        with av.open(str(pol_mp4)) as c_pol, av.open(str(rgb_mp4)) as c_rgb:
+        with av.open(str(pol_mp4)) as c_pol:
             s_pol = c_pol.streams.video[0]
             fps = int(round(float(s_pol.average_rate or 20)))
             w, h = int(s_pol.width), int(s_pol.height)
@@ -243,13 +259,20 @@ def _generate_hsv_videos_for_v3b(src_lerobot_dir: Path, dst_video_dir: Path) -> 
                 out_stream.width = w
                 out_stream.height = h
                 out_stream.pix_fmt = "yuv444p"
-                out_stream.options = {"crf": "6", "g": "2", "preset": "fast"}
+                out_stream.options = {"crf": "8", "g": "2", "preset": "veryfast"}
 
-                for f_pol, f_rgb in zip(c_pol.decode(video=0), c_rgb.decode(video=0)):
-                    hsv_rgb = encode_pol_hsv_rgb(f_pol.to_ndarray(format="rgb24"), f_rgb.to_ndarray(format="rgb24"))
+                for f_pol in c_pol.decode(video=0):
+                    try:
+                        rgb_arr = next(rgb_iter)
+                    except StopIteration as exc:
+                        raise RuntimeError(
+                            f"polar_rgb stream ended early at frame {total_pol} while processing {pol_mp4}"
+                        ) from exc
+                    hsv_rgb = encode_pol_hsv_rgb(f_pol.to_ndarray(format="rgb24"), rgb_arr)
                     vf = av.VideoFrame.from_ndarray(hsv_rgb, format="rgb24")
                     for pkt in out_stream.encode(vf):
                         c_out.mux(pkt)
+                    total_pol += 1
                 for pkt in out_stream.encode():
                     c_out.mux(pkt)
             os.replace(tmp_mp4, out_mp4)

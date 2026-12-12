@@ -1,0 +1,100 @@
+{
+  "act_failures_pct": {
+    "C1": {
+      "success": 29.8,
+      "slip": 52.3,
+      "timeout": 2.7,
+      "miss": 15.2
+    },
+    "C2": {
+      "slip": 54.7,
+      "success": 31.5,
+      "timeout": 3.7,
+      "miss": 10.2
+    },
+    "C3": {
+      "success": 31.8,
+      "slip": 52.5,
+      "timeout": 3.0,
+      "miss": 12.7
+    },
+    "C4": {
+      "success": 34.8,
+      "slip": 49.0,
+      "timeout": 2.8,
+      "miss": 13.3
+    },
+    "C5": {
+      "success": 28.5,
+      "slip": 56.5,
+      "timeout": 3.0,
+      "miss": 12.0
+    }
+  },
+  "act_by_mesh_pct": {
+    "C1": {
+      "2-bottle3": 29.7,
+      "38-glass5": 30.0
+    },
+    "C2": {
+      "2-bottle3": 29.0,
+      "38-glass5": 34.0
+    },
+    "C3": {
+      "2-bottle3": 32.3,
+      "38-glass5": 31.3
+    },
+    "C4": {
+      "2-bottle3": 35.0,
+      "38-glass5": 34.7
+    },
+    "C5": {
+      "2-bottle3": 28.3,
+      "38-glass5": 28.7
+    }
+  },
+  "vla_failures_pct": {
+    "V1": {
+      "success": 26.0,
+      "slip": 51.3,
+      "timeout": 3.3,
+      "miss": 19.3
+    },
+    "V3a": {
+      "slip": 46.3,
+      "miss": 26.3,
+      "timeout": 5.0,
+      "success": 22.3
+    },
+    "V3b": {
+      "slip": 48.3,
+      "miss": 22.3,
+      "timeout": 5.7,
+      "success": 23.7
+    },
+    "V5": {
+      "slip": 44.7,
+      "miss": 30.0,
+      "timeout": 4.7,
+      "success": 20.7
+    }
+  },
+  "vla_by_mesh_pct": {
+    "V1": {
+      "2-bottle3": 14.7,
+      "38-glass5": 37.3
+    },
+    "V3a": {
+      "2-bottle3": 10.0,
+      "38-glass5": 34.7
+    },
+    "V3b": {
+      "2-bottle3": 12.7,
+      "38-glass5": 34.7
+    },
+    "V5": {
+      "2-bottle3": 8.7,
+      "38-glass5": 32.7
+    }
+  }
+}

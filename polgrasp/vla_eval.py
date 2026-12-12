@@ -187,7 +187,12 @@ def run_single_vla_rollout(
         with torch.inference_mode():
             action_t = policy.select_action(batch)
         action_t = postprocessor(action_t)
-        action = action_t.squeeze(0).detach().cpu().numpy().astype(np.float32)[:8]
+        action = action_t.squeeze(0).detach().cpu().numpy().astype(np.float32).reshape(-1)
+        if action.shape[0] < 8:
+            # Zero-shot base checkpoint (e.g. 6-DoF SO-100) outputs fewer than 8 dims; zero-pad to Panda 8-D.
+            action = np.pad(action, (0, 8 - action.shape[0]), mode="constant")
+        else:
+            action = action[:8]
         infer_secs += time.perf_counter() - t_inf0
         n_steps_run += 1
 

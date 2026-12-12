@@ -1,0 +1,25 @@
+# Frozen Plan C (SmolVLA) training configuration — frozen after T5 Pilot (2026-12-11)
+# NEVER tune per condition (V1, V3a, V3b, V5 all use this exact config).
+version: 1
+frozen_after: T5_pilot
+frozen_date: "2026-12-11"
+git_commit: b09f909
+dataset_sha256: 9fc388424238c5a731d4195ff2a0ff33b683fe43df01fac91963b2aead1dddc5
+
+policies:
+  smolvla:
+    policy_path: lerobot/smolvla_base
+    batch_size: 32
+    steps: 12500
+    save_freq: 2500
+    chunk_size: 50
+    n_action_steps: 50
+    dtype: bfloat16
+    num_workers: 6
+    freeze_vision_flag: policy.freeze_vision_encoder
+    encoder_default: frozen
+    instruction: "pick up the object"
+    camera_map:
+      camera1: observation.images.wrist_rgb
+      camera2: polar_slot_by_condition
+      camera3: observation.images.global_rgb
