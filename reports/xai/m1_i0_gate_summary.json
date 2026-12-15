@@ -1,0 +1,162 @@
+{
+  "m1_I0_ref_act_C3_s0": {
+    "analysis_id": "m1_I0_ref_act_C3_s0",
+    "run_id": "act_C3_s0",
+    "intervention": "I0_none",
+    "level": "ref",
+    "n": 150,
+    "success": 38,
+    "rate": 0.2533,
+    "by_material": {
+      "matte": 0.22,
+      "metal": 0.28,
+      "glass": 0.26
+    },
+    "new_rollouts": 150,
+    "seconds_per_rollout": 17.27
+  },
+  "m1_I0_rep_act_C3_s0": {
+    "analysis_id": "m1_I0_rep_act_C3_s0",
+    "run_id": "act_C3_s0",
+    "intervention": "I0_none",
+    "level": "repeat",
+    "n": 150,
+    "success": 40,
+    "rate": 0.2667,
+    "by_material": {
+      "matte": 0.24,
+      "metal": 0.3,
+      "glass": 0.26
+    },
+    "new_rollouts": 150,
+    "seconds_per_rollout": 17.14
+  },
+  "m1_I0_ref_act_C4_s0": {
+    "analysis_id": "m1_I0_ref_act_C4_s0",
+    "run_id": "act_C4_s0",
+    "intervention": "I0_none",
+    "level": "ref",
+    "n": 150,
+    "success": 52,
+    "rate": 0.3467,
+    "by_material": {
+      "matte": 0.34,
+      "metal": 0.36,
+      "glass": 0.34
+    },
+    "new_rollouts": 150,
+    "seconds_per_rollout": 17.04
+  },
+  "m1_I0_rep_act_C4_s0": {
+    "analysis_id": "m1_I0_rep_act_C4_s0",
+    "run_id": "act_C4_s0",
+    "intervention": "I0_none",
+    "level": "repeat",
+    "n": 150,
+    "success": 53,
+    "rate": 0.3533,
+    "by_material": {
+      "matte": 0.38,
+      "metal": 0.32,
+      "glass": 0.36
+    },
+    "new_rollouts": 150,
+    "seconds_per_rollout": 17.04
+  },
+  "m1_I0_ref_act_C3_s1": {
+    "analysis_id": "m1_I0_ref_act_C3_s1",
+    "run_id": "act_C3_s1",
+    "intervention": "I0_none",
+    "level": "ref",
+    "n": 150,
+    "success": 42,
+    "rate": 0.28,
+    "by_material": {
+      "matte": 0.3,
+      "metal": 0.32,
+      "glass": 0.22
+    },
+    "new_rollouts": 150,
+    "seconds_per_rollout": 17.1
+  },
+  "m1_I0_ref_act_C4_s1": {
+    "analysis_id": "m1_I0_ref_act_C4_s1",
+    "run_id": "act_C4_s1",
+    "intervention": "I0_none",
+    "level": "ref",
+    "n": 150,
+    "success": 40,
+    "rate": 0.2667,
+    "by_material": {
+      "matte": 0.28,
+      "metal": 0.26,
+      "glass": 0.26
+    },
+    "new_rollouts": 150,
+    "seconds_per_rollout": 17.71
+  },
+  "m1_I0_ref_smolvla_V3a_s0": {
+    "analysis_id": "m1_I0_ref_smolvla_V3a_s0",
+    "run_id": "smolvla_V3a_s0",
+    "intervention": "I0_none",
+    "level": "ref",
+    "n": 150,
+    "success": 40,
+    "rate": 0.2667,
+    "by_material": {
+      "matte": 0.22,
+      "metal": 0.26,
+      "glass": 0.32
+    },
+    "new_rollouts": 150,
+    "seconds_per_rollout": 18.78
+  },
+  "m1_I0_rep_smolvla_V3a_s0": {
+    "analysis_id": "m1_I0_rep_smolvla_V3a_s0",
+    "run_id": "smolvla_V3a_s0",
+    "intervention": "I0_none",
+    "level": "repeat",
+    "n": 150,
+    "success": 29,
+    "rate": 0.1933,
+    "by_material": {
+      "matte": 0.22,
+      "metal": 0.22,
+      "glass": 0.14
+    },
+    "new_rollouts": 150,
+    "seconds_per_rollout": 19.36
+  },
+  "m1_I0_ref_smolvla_V3b_s0": {
+    "analysis_id": "m1_I0_ref_smolvla_V3b_s0",
+    "run_id": "smolvla_V3b_s0",
+    "intervention": "I0_none",
+    "level": "ref",
+    "n": 150,
+    "success": 28,
+    "rate": 0.1867,
+    "by_material": {
+      "matte": 0.22,
+      "metal": 0.2,
+      "glass": 0.14
+    },
+    "new_rollouts": 150,
+    "seconds_per_rollout": 21.4
+  },
+  "m1_I0_rep_smolvla_V3b_s0": {
+    "analysis_id": "m1_I0_rep_smolvla_V3b_s0",
+    "run_id": "smolvla_V3b_s0",
+    "intervention": "I0_none",
+    "level": "repeat",
+    "n": 150,
+    "success": 33,
+    "rate": 0.22,
+    "by_material": {
+      "matte": 0.2,
+      "metal": 0.28,
+      "glass": 0.18
+    },
+    "new_rollouts": 150,
+    "seconds_per_rollout": 21.14
+  }
+}
