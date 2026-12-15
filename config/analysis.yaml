@@ -1,0 +1,147 @@
+# Frozen Plan D (XAI & Mechanism Analysis) configuration — written BEFORE running any analysis (T1).
+# NEVER modify values after viewing test results. All deviations must be logged in reports/xai/.
+version: 1
+frozen_stage: T1_pre_execution
+frozen_date: "2026-12-15"
+dataset_sha256: 9fc388424238c5a731d4195ff2a0ff33b683fe43df01fac91963b2aead1dddc5
+
+evaluation:
+  worker: colab-l4
+  gpu: "NVIDIA L4"
+  dtype: bfloat16
+  eval_poses_file: "eval_poses.json"
+  materials: ["matte", "metal", "glass"]
+  full_poses_per_mesh: 50         # 300 rollouts (used ONLY for primary tests marked P)
+  analysis_poses_per_mesh: 25     # First 25 poses/mesh x 2 meshes x 3 mats = 150 rollouts
+  bootstrap_resamples: 10000
+  bootstrap_seed: 42
+  rollout_seed_offset_i0_repeat: 7777  # Second I0 pass to measure closed-loop noise floor
+
+# Observation wrapper placement (Rule 3):
+#   Raw PolSimEnv obs -> build policy obs dict (uint8/float32 pre-norm) -> [INTERVENTION WRAPPER HERE] -> policy preprocessor (normalization) -> policy forward
+#   "Neutral" image = per-channel training-split mean from dataset meta/stats.json (equals exact 0.0 after normalization).
+
+primary_tests:
+  # Primary tests (P): I1 shuffle intervention on glass and metal for each polarization policy, Holm-Bonferroni corrected (12 tests total)
+  correction: holm
+  alpha: 0.05
+  runs:
+    - act_C3_s0
+    - act_C4_s0
+    - act_C3_s1
+    - act_C4_s1
+    - smolvla_V3a_s0
+    - smolvla_V3b_s0
+  materials: ["glass", "metal"]
+  rollouts_per_run: 300
+
+m1_interventions:
+  shuffle_mapping_seed: 20261215  # Fixed derangement (donor_pose_idx != target_pose_idx)
+  i3_gaussian_blur_sigma_px: 5.0  # Fixed spatial Gaussian blur sigma in pixels
+  i4_additive_noise_std_norm: 0.5 # Fixed Gaussian noise std in normalized feature space (applied in pixel space scaled by train std)
+  i5_channel_split_runs: ["act_C3_s0", "act_C4_s0", "smolvla_V3a_s0"]
+  i6_cross_material_offline_only: true
+  offline_frames_per_pose: 1      # Initial + grasp-approach frames from held-out test poses
+  i0_gate_max_abs_delta_pp: 5.0   # Stop & report mismatch if I0 deviates from original success beyond noise floor + 5 pp
+  reading_rule:
+    relies_on_polarization: "I1 95% paired bootstrap CI excludes 0 (negative delta) on glass or metal"
+    no_reliance: "I1 95% CI includes 0 AND offline action shift <= I0 noise floor"
+  context_ablation_streams:
+    act_C3_s0: ["observation.images.wrist_rgb", "observation.images.global_rgb", "observation.images.polar_rgb"]
+    act_C4_s0: ["observation.images.wrist_rgb", "observation.images.global_rgb", "observation.images.polar_rgb", "observation.images.polar_depth"]
+    smolvla_V3a_s0: ["observation.images.camera1", "observation.images.camera3"]
+
+m2_physics_stratified:
+  dolp_high_threshold: 0.25
+  brewster_angle_deg: 56.3        # Dielectric n=1.5 Brewster angle
+  brewster_window_deg: 10.0       # Within +/-10 deg of 56.3 deg
+  specular_cos_threshold: 0.85    # Matches depth_corruption.py metal_specular_cos_threshold
+  tercile_bins: 3
+  cluster_se_by: "pose_id"
+  covariates:
+    - mean_dolp
+    - frac_dolp_gt_025
+    - median_aoi_deg
+    - frac_near_brewster
+    - specular_frac
+    - depth_valid_frac
+
+m5_linear_probes:
+  split_by: "pose_seed"           # Uses data/labels/splits.json (train=160, val=20, test=20)
+  ridge_alphas: [0.01, 0.1, 1.0, 10.0, 100.0, 1000.0]
+  logreg_Cs: [0.01, 0.1, 1.0, 10.0, 100.0]
+  label_shuffle_seed: 2026
+  targets:
+    - mean_object_normal_cam      # 3-D unit vector (Ridge, cosine & R^2)
+    - mean_object_depth_m         # scalar (Ridge, R^2 & MAE)
+    - material_class              # 3-class matte/metal/glass (LogisticRegression, accuracy & macro-F1)
+    - object_position_xyz         # 3-D positive control (Ridge, R^2 & MAE)
+    - expert_grasp_pose           # 8-D initial grasp target (Ridge, R^2 & MAE)
+  act_runs: ["act_C1_s0", "act_C3_s0", "act_C4_s0", "act_C5_s0"]
+  smolvla_runs: ["smolvla_V1_s0", "smolvla_V3a_s0", "smolvla_V3b_s0", "smolvla_V5_s0", "smolvla_V1_trainable_s0", "smolvla_V3a_trainable_s0"]
+  baselines: ["imagenet_resnet18", "smolvla_base", "shuffled_labels"]
+
+m4_occlusion_saliency:
+  patch_size_px: 16
+  bernoulli_mask_p: 0.30
+  num_masks_act: 100
+  num_masks_smolvla: 100          # Measure s/frame first in T6; reduce to 40 if SmolVLA > 3s/frame and record deviation
+  blur_replace_sigma_px: 11.0     # Blurred copy replacement (not black)
+  poses_per_mesh: 10              # 10 poses x 2 meshes x 3 mats x 4 timepoints = 240 frames/run
+  time_fractions: [0.15, 0.40, 0.60, 0.80]
+  deletion_top_k_fracs: [0.05, 0.10, 0.20]
+  act_runs: ["act_C1_s0", "act_C3_s0", "act_C4_s0", "act_C5_s0"]
+  smolvla_runs: ["smolvla_V1_s0", "smolvla_V3a_s0", "smolvla_V3b_s0"]
+
+m3_dose_response:
+  requires_separate_approval_at_t7: true
+  pol_noise_multipliers: [0.0, 1.0, 2.0, 4.0, 8.0]
+  pol_noise_runs: ["act_C3_s0", "act_C4_s0", "act_C5_s0", "smolvla_V3a_s0"]
+  depth_dropout_severities: [0.0, 0.25, 0.50, 0.75, 1.0]
+  depth_dropout_runs: ["act_C2_s0", "act_C4_s0"]
+  rollouts_per_cell: 150
+
+# Projected Compute Budget on Colab L4 (2.73 units/hr; current balance: 363.87 units)
+# Measured speeds from existing L4 logs:
+#   ACT (live polar): 17.5 s/ro | ACT (no polar): 8.8 s/ro
+#   SmolVLA (live polar): 21.2 s/ro | SmolVLA (no polar): 11.2 s/ro
+projected_budget_colab_l4:
+  rate_units_per_hour: 2.73
+  current_balance_units: 363.87
+  T2_m1_offline_and_i0_gate:
+    rollouts: 1500                # I0 ref (6 runs x 150) + I0 noise-floor repeat (4 s0 runs x 150)
+    est_hours: 7.7
+    est_units: 21.0
+  T3_m1_closed_loop_primary_and_secondary:
+    rollouts_primary_i1: 1800     # 6 primary runs x 300 (P)
+    rollouts_controls_i1: 450     # 3 shuffled-P control runs x 150
+    rollouts_i2_i3_i4: 1800       # 4 s0 runs x 3 interventions x 150
+    rollouts_i5_split: 900        # 3 raw-pol s0 runs x 2 splits x 150
+    rollouts_context_ablations: 1350  # 9 context stream cells x 150
+    total_rollouts: 6300
+    est_hours: 32.0
+    est_units: 87.4
+  T4_m2_physics_stratified:
+    rollouts: 0                   # 300 single-frame renders + regression on 4,800 existing rollouts
+    est_hours: 0.1
+    est_units: 0.3
+  T5_m5_linear_probes:
+    rollouts: 0                   # Feature extraction on 600 eps + CPU Ridge/LogReg
+    est_hours: 0.6
+    est_units: 1.6
+  T6_m4_occlusion_saliency:
+    rollouts: 0                   # Batched forward passes on 240 frames/run + sanity checks
+    est_hours: 2.2
+    est_units: 6.0
+  subtotal_T2_to_T6:
+    total_rollouts: 7800
+    est_hours: 42.6
+    est_units: 116.3
+  T7_m3_dose_response_gated:
+    total_rollouts: 3900          # Reusing 1x pol level from I0 -> 4x4x150=2400 pol + 2x5x150=1500 depth
+    est_hours: 18.4
+    est_units: 50.2
+  grand_total_with_T7:
+    total_rollouts: 11700
+    est_hours: 61.0
+    est_units: 166.5
