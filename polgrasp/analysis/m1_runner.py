@@ -20,13 +20,12 @@ from polgrasp.analysis.interventions import (
     resolve_polar_key,
 )
 from polgrasp.eval import (
-    _build_policy_obs_dict,
     _load_planb_act_bundle,
     _make_planb_policy_fn,
-    append_rollout_jsonl,
+    append_rollout_record,
     load_completed_rollout_keys,
-    run_single_rollout,
 )
+from train.eval_policy import _build_policy_obs_dict, run_single_rollout
 from polgrasp.vla_data import VLA_INSTRUCTION_DEFAULT
 from polgrasp.vla_eval import (
     _to_smolvla_batch,
@@ -402,7 +401,6 @@ def run_m1_closed_loop_cell(
                             condition=condition,
                             max_steps=max_steps,
                             rollout_seed=r_seed,
-                            mesh_name=m_name,
                         )
                     else:
                         # SmolVLA closed-loop rollout with intervention wrapper before preprocessor
@@ -462,6 +460,7 @@ def run_m1_closed_loop_cell(
                                 consec_hold += 1
                                 if consec_hold >= hold_req and t_succ is None:
                                     t_succ = step_i - hold_req + 1
+                                    break
                             else:
                                 consec_hold = 0
                         succ = t_succ is not None
@@ -488,7 +487,7 @@ def run_m1_closed_loop_cell(
                         "failure_type": str(raw["failure_type"]),
                         "rollout_seed": int(r_seed),
                     }
-                    append_rollout_jsonl(out_jsonl, rec)
+                    append_rollout_record(out_jsonl, rec)
                     completed.add((m_name, p_seed, mat))
                     new_count += 1
         finally:
