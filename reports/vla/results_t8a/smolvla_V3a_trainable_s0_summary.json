@@ -1,0 +1,45 @@
+{
+  "run_id": "smolvla_V3a_trainable_s0",
+  "policy": "smolvla",
+  "condition": "V3a",
+  "seed": 0,
+  "encoder": "trainable",
+  "vram_mode": "bs8_no_ac",
+  "batch_size": 8,
+  "steps": 12500,
+  "n_action_steps": 50,
+  "dtype": "bfloat16",
+  "n": 300,
+  "success": 7,
+  "rate": 0.0233,
+  "by_mesh": {
+    "2-bottle3": "1/150 (0.7%)",
+    "38-glass5": "6/150 (4.0%)"
+  },
+  "by_material": {
+    "matte": "2/100 (2.0%)",
+    "metal": "3/100 (3.0%)",
+    "glass": "2/100 (2.0%)"
+  },
+  "failure_types": {
+    "miss": 226,
+    "timeout": 27,
+    "slip": 40,
+    "success": 7
+  },
+  "val_per_group_error": {
+    "n_frames": 256,
+    "arm_l1": 0.03015,
+    "gripper_l1": 0.02412,
+    "arm_mse": 0.006189,
+    "gripper_mse": 0.011009
+  },
+  "seconds_per_rollout": 21.232,
+  "worker": "colab-l4",
+  "gpu": "NVIDIA L4",
+  "driver": "580.82.07",
+  "git_sha": "900dcf8",
+  "train_seconds": 9202.0,
+  "eval_seconds": 6371.0,
+  "gpu_hours": 4.326
+}

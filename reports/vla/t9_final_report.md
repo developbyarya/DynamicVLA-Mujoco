@@ -18,6 +18,7 @@
 | Stage 1 (Overfit 5 ep) | T3 / T4 | **`5/5 (100.0%)`** at `1,000` steps (`60%` at `500`, `80%` at `1,500`); `9.78 GB` VRAM | **PASS** (`≥ 60%`) |
 | Stage 2 (`V1` Pilot) | T5 | Peak **`14/60 (23.3%)`** val at `12,500` steps (`n_action_steps=50` beat `25`: `23.3%` vs `15.0%`) | **PASS** (`≥ 20%`) |
 | Stage 3 (Seed 0 Grid) | T6 / T7 | `4` conditions × `300` test rollouts = **`1,200` rollouts** (`10.04 GPU-h`, all synced to Drive) | **DONE** |
+| Stage 4 (Encoder Factor) | T8a | `V1_trainable` (`8.0%`) & `V3a_trainable` (`2.3%`) = **`600` rollouts** (`7.79 L4-h`, synced to Drive) | **DONE** |
 
 ---
 
@@ -76,7 +77,7 @@
 
 ## 6. Complete List of Deviations from Plan C & Update 1
 
-1. **T8 (Trainable Vision Encoder & Conditional Seeds 1–2) not executed:** Stopped at T7 Gate per user choice (Option A) because `V3a − V5` was not statistically significant on Seed 0 (`+4.0 pp, p=0.343`) and `V3a` trailed `V1` overall (`-3.7 pp`).
+1. **T8a (Trainable Vision Encoder Factor) completed on `colab-l4` (`bs=8`):** Detailed in `reports/vla/t8a_trainable_encoder.md`. Unfreezing all `393M` VLM parameters at `lr=1e-4` & `bs=8` (required to fit 24 GB L4 without gradient checkpointing) severely degraded both `V1` (`26.0% → 8.0%`, `p<0.0001`) and `V3a` (`22.3% → 2.3%`, `p<0.0001`), with `V3a_tr − V1_tr = -5.7 pp (p=0.0108)` on the same L4. Conditional Seeds 1–2 were not executed.
 2. **Zero-shot 6-D → 8-D action padding:** `lerobot/smolvla_base` outputs 6-D SO-100 actions zero-shot; `polgrasp/vla_eval.py` zero-pads actions `< 8` dims strictly during Stage 0 zero-shot plumbing (fine-tuned checkpoints output native 8-D Panda actions).
 3. **Multi-shard `V3b` video alignment fix:** `polar_pol` (`40` shards) and `polar_rgb` (`4` shards) have different MP4 shard counts in LeRobot v3; `polgrasp/vla_data.py` was patched to stream `polar_rgb` sequentially across shards while matching `polar_pol`'s exact shard layout.
 4. **Python 3.12 `ffmpeg` pipe close fix:** `polgrasp/video.py` patched (`proc.stderr.read(); proc.wait()` instead of `proc.communicate()` after `proc.stdin.close()`).
