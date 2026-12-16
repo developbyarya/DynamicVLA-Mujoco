@@ -1,0 +1,194 @@
+{
+  "m1_I1_P_act_C3_s0": {
+    "analysis_id": "m1_I1_P_act_C3_s0",
+    "run_id": "act_C3_s0",
+    "intervention": "I1_shuffle",
+    "level": "P_300",
+    "n": 300,
+    "success": 95,
+    "rate": 0.3167,
+    "by_material": {
+      "matte": 0.34,
+      "metal": 0.34,
+      "glass": 0.27
+    },
+    "new_rollouts": 300,
+    "seconds_per_rollout": 17.07
+  },
+  "m1_I1_P_act_C4_s0": {
+    "analysis_id": "m1_I1_P_act_C4_s0",
+    "run_id": "act_C4_s0",
+    "intervention": "I1_shuffle",
+    "level": "P_300",
+    "n": 300,
+    "success": 121,
+    "rate": 0.4033,
+    "by_material": {
+      "matte": 0.41,
+      "metal": 0.44,
+      "glass": 0.36
+    },
+    "new_rollouts": 300,
+    "seconds_per_rollout": 16.86
+  },
+  "m1_I1_P_act_C3_s1": {
+    "analysis_id": "m1_I1_P_act_C3_s1",
+    "run_id": "act_C3_s1",
+    "intervention": "I1_shuffle",
+    "level": "P_300",
+    "n": 300,
+    "success": 79,
+    "rate": 0.2633,
+    "by_material": {
+      "matte": 0.3,
+      "metal": 0.3,
+      "glass": 0.19
+    },
+    "new_rollouts": 300,
+    "seconds_per_rollout": 17.63
+  },
+  "m1_I1_P_act_C4_s1": {
+    "analysis_id": "m1_I1_P_act_C4_s1",
+    "run_id": "act_C4_s1",
+    "intervention": "I1_shuffle",
+    "level": "P_300",
+    "n": 300,
+    "success": 81,
+    "rate": 0.27,
+    "by_material": {
+      "matte": 0.3,
+      "metal": 0.28,
+      "glass": 0.23
+    },
+    "new_rollouts": 300,
+    "seconds_per_rollout": 18.15
+  },
+  "m1_I1_P_smolvla_V3a_s0": {
+    "analysis_id": "m1_I1_P_smolvla_V3a_s0",
+    "run_id": "smolvla_V3a_s0",
+    "intervention": "I1_shuffle",
+    "level": "P_300",
+    "n": 300,
+    "success": 65,
+    "rate": 0.2167,
+    "by_material": {
+      "matte": 0.22,
+      "metal": 0.2,
+      "glass": 0.23
+    },
+    "new_rollouts": 300,
+    "seconds_per_rollout": 19.67
+  },
+  "m1_I1_P_smolvla_V3b_s0": {
+    "analysis_id": "m1_I1_P_smolvla_V3b_s0",
+    "run_id": "smolvla_V3b_s0",
+    "intervention": "I1_shuffle",
+    "level": "P_300",
+    "n": 300,
+    "success": 27,
+    "rate": 0.09,
+    "by_material": {
+      "matte": 0.07,
+      "metal": 0.11,
+      "glass": 0.09
+    },
+    "new_rollouts": 300,
+    "seconds_per_rollout": 22.55
+  },
+  "m1_I1_ctrl_act_C5_s0": {
+    "analysis_id": "m1_I1_ctrl_act_C5_s0",
+    "run_id": "act_C5_s0",
+    "intervention": "I1_shuffle",
+    "level": "ctrl_150",
+    "n": 150,
+    "success": 49,
+    "rate": 0.3267,
+    "by_material": {
+      "matte": 0.3,
+      "metal": 0.34,
+      "glass": 0.34
+    },
+    "new_rollouts": 150,
+    "seconds_per_rollout": 17.17
+  },
+  "m1_I1_ctrl_act_C5_s1": {
+    "analysis_id": "m1_I1_ctrl_act_C5_s1",
+    "run_id": "act_C5_s1",
+    "intervention": "I1_shuffle",
+    "level": "ctrl_150",
+    "n": 150,
+    "success": 34,
+    "rate": 0.2267,
+    "by_material": {
+      "matte": 0.22,
+      "metal": 0.24,
+      "glass": 0.22
+    },
+    "new_rollouts": 150,
+    "seconds_per_rollout": 17.94
+  },
+  "m1_I1_ctrl_smolvla_V5_s0": {
+    "analysis_id": "m1_I1_ctrl_smolvla_V5_s0",
+    "run_id": "smolvla_V5_s0",
+    "intervention": "I1_shuffle",
+    "level": "ctrl_150",
+    "n": 150,
+    "success": 33,
+    "rate": 0.22,
+    "by_material": {
+      "matte": 0.22,
+      "metal": 0.2,
+      "glass": 0.24
+    },
+    "new_rollouts": 150,
+    "seconds_per_rollout": 19.67
+  },
+  "m1_I5_dolp_act_C3_s0": {
+    "analysis_id": "m1_I5_dolp_act_C3_s0",
+    "run_id": "act_C3_s0",
+    "intervention": "I5_dolp_only",
+    "level": "dolp_only",
+    "n": 150,
+    "success": 39,
+    "rate": 0.26,
+    "by_material": {
+      "matte": 0.28,
+      "metal": 0.22,
+      "glass": 0.28
+    },
+    "new_rollouts": 150,
+    "seconds_per_rollout": 17.75
+  },
+  "m1_I5_aolp_act_C3_s0": {
+    "analysis_id": "m1_I5_aolp_act_C3_s0",
+    "run_id": "act_C3_s0",
+    "intervention": "I5_aolp_only",
+    "level": "aolp_only",
+    "n": 150,
+    "success": 36,
+    "rate": 0.24,
+    "by_material": {
+      "matte": 0.22,
+      "metal": 0.28,
+      "glass": 0.22
+    },
+    "new_rollouts": 150,
+    "seconds_per_rollout": 17.84
+  },
+  "m1_I5_dolp_act_C4_s0": {
+    "analysis_id": "m1_I5_dolp_act_C4_s0",
+    "run_id": "act_C4_s0",
+    "intervention": "I5_dolp_only",
+    "level": "dolp_only",
+    "n": 150,
+    "success": 49,
+    "rate": 0.3267,
+    "by_material": {
+      "matte": 0.28,
+      "metal": 0.4,
+      "glass": 0.3
+    },
+    "new_rollouts": 150,
+    "seconds_per_rollout": 17.46
+  }
+}
