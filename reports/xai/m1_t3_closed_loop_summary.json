@@ -494,5 +494,85 @@
     },
     "new_rollouts": 150,
     "seconds_per_rollout": 18.1
+  },
+  "m1_ctx_global_act_C4_s0": {
+    "analysis_id": "m1_ctx_global_act_C4_s0",
+    "run_id": "act_C4_s0",
+    "intervention": "context_shuffle",
+    "level": "global_rgb",
+    "n": 150,
+    "success": 41,
+    "rate": 0.2733,
+    "by_material": {
+      "matte": 0.32,
+      "metal": 0.28,
+      "glass": 0.22
+    },
+    "new_rollouts": 41,
+    "seconds_per_rollout": 18.21
+  },
+  "m1_ctx_polar_rgb_act_C4_s0": {
+    "analysis_id": "m1_ctx_polar_rgb_act_C4_s0",
+    "run_id": "act_C4_s0",
+    "intervention": "context_shuffle",
+    "level": "polar_rgb",
+    "n": 150,
+    "success": 25,
+    "rate": 0.1667,
+    "by_material": {
+      "matte": 0.14,
+      "metal": 0.18,
+      "glass": 0.18
+    },
+    "new_rollouts": 150,
+    "seconds_per_rollout": 18.66
+  },
+  "m1_ctx_polar_depth_act_C4_s0": {
+    "analysis_id": "m1_ctx_polar_depth_act_C4_s0",
+    "run_id": "act_C4_s0",
+    "intervention": "context_shuffle",
+    "level": "polar_depth",
+    "n": 150,
+    "success": 9,
+    "rate": 0.06,
+    "by_material": {
+      "matte": 0.06,
+      "metal": 0.06,
+      "glass": 0.06
+    },
+    "new_rollouts": 150,
+    "seconds_per_rollout": 19.37
+  },
+  "m1_ctx_camera1_smolvla_V3a_s0": {
+    "analysis_id": "m1_ctx_camera1_smolvla_V3a_s0",
+    "run_id": "smolvla_V3a_s0",
+    "intervention": "context_shuffle",
+    "level": "camera1",
+    "n": 150,
+    "success": 23,
+    "rate": 0.1533,
+    "by_material": {
+      "matte": 0.14,
+      "metal": 0.18,
+      "glass": 0.14
+    },
+    "new_rollouts": 150,
+    "seconds_per_rollout": 19.88
+  },
+  "m1_ctx_camera3_smolvla_V3a_s0": {
+    "analysis_id": "m1_ctx_camera3_smolvla_V3a_s0",
+    "run_id": "smolvla_V3a_s0",
+    "intervention": "context_shuffle",
+    "level": "camera3",
+    "n": 150,
+    "success": 2,
+    "rate": 0.0133,
+    "by_material": {
+      "matte": 0.0,
+      "metal": 0.02,
+      "glass": 0.02
+    },
+    "new_rollouts": 150,
+    "seconds_per_rollout": 20.71
   }
 }
