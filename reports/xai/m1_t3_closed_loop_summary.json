@@ -190,5 +190,309 @@
     },
     "new_rollouts": 150,
     "seconds_per_rollout": 17.46
+  },
+  "m1_I5_aolp_act_C4_s0": {
+    "analysis_id": "m1_I5_aolp_act_C4_s0",
+    "run_id": "act_C4_s0",
+    "intervention": "I5_aolp_only",
+    "level": "aolp_only",
+    "n": 150,
+    "success": 58,
+    "rate": 0.3867,
+    "by_material": {
+      "matte": 0.38,
+      "metal": 0.38,
+      "glass": 0.4
+    },
+    "new_rollouts": 150,
+    "seconds_per_rollout": 17.11
+  },
+  "m1_I5_dolp_smolvla_V3a_s0": {
+    "analysis_id": "m1_I5_dolp_smolvla_V3a_s0",
+    "run_id": "smolvla_V3a_s0",
+    "intervention": "I5_dolp_only",
+    "level": "dolp_only",
+    "n": 150,
+    "success": 29,
+    "rate": 0.1933,
+    "by_material": {
+      "matte": 0.18,
+      "metal": 0.2,
+      "glass": 0.2
+    },
+    "new_rollouts": 44,
+    "seconds_per_rollout": 99.29
+  },
+  "m1_I5_aolp_smolvla_V3a_s0": {
+    "analysis_id": "m1_I5_aolp_smolvla_V3a_s0",
+    "run_id": "smolvla_V3a_s0",
+    "intervention": "I5_aolp_only",
+    "level": "aolp_only",
+    "n": 150,
+    "success": 36,
+    "rate": 0.24,
+    "by_material": {
+      "matte": 0.26,
+      "metal": 0.2,
+      "glass": 0.26
+    },
+    "new_rollouts": 150,
+    "seconds_per_rollout": 104.97
+  },
+  "m1_I2_act_C3_s0": {
+    "analysis_id": "m1_I2_act_C3_s0",
+    "run_id": "act_C3_s0",
+    "intervention": "I2_neutral",
+    "level": "neutral",
+    "n": 150,
+    "success": 37,
+    "rate": 0.2467,
+    "by_material": {
+      "matte": 0.24,
+      "metal": 0.3,
+      "glass": 0.2
+    },
+    "new_rollouts": 150,
+    "seconds_per_rollout": 102.72
+  },
+  "m1_I3_act_C3_s0": {
+    "analysis_id": "m1_I3_act_C3_s0",
+    "run_id": "act_C3_s0",
+    "intervention": "I3_blur",
+    "level": "sigma5",
+    "n": 150,
+    "success": 41,
+    "rate": 0.2733,
+    "by_material": {
+      "matte": 0.28,
+      "metal": 0.26,
+      "glass": 0.28
+    },
+    "new_rollouts": 108,
+    "seconds_per_rollout": 18.77
+  },
+  "m1_I4_act_C3_s0": {
+    "analysis_id": "m1_I4_act_C3_s0",
+    "run_id": "act_C3_s0",
+    "intervention": "I4_noise",
+    "level": "std0.5",
+    "n": 150,
+    "success": 38,
+    "rate": 0.2533,
+    "by_material": {
+      "matte": 0.22,
+      "metal": 0.3,
+      "glass": 0.24
+    },
+    "new_rollouts": 150,
+    "seconds_per_rollout": 18.08
+  },
+  "m1_I2_act_C4_s0": {
+    "analysis_id": "m1_I2_act_C4_s0",
+    "run_id": "act_C4_s0",
+    "intervention": "I2_neutral",
+    "level": "neutral",
+    "n": 150,
+    "success": 56,
+    "rate": 0.3733,
+    "by_material": {
+      "matte": 0.34,
+      "metal": 0.46,
+      "glass": 0.32
+    },
+    "new_rollouts": 150,
+    "seconds_per_rollout": 17.09
+  },
+  "m1_I3_act_C4_s0": {
+    "analysis_id": "m1_I3_act_C4_s0",
+    "run_id": "act_C4_s0",
+    "intervention": "I3_blur",
+    "level": "sigma5",
+    "n": 150,
+    "success": 42,
+    "rate": 0.28,
+    "by_material": {
+      "matte": 0.32,
+      "metal": 0.32,
+      "glass": 0.2
+    },
+    "new_rollouts": 150,
+    "seconds_per_rollout": 19.16
+  },
+  "m1_I4_act_C4_s0": {
+    "analysis_id": "m1_I4_act_C4_s0",
+    "run_id": "act_C4_s0",
+    "intervention": "I4_noise",
+    "level": "std0.5",
+    "n": 150,
+    "success": 54,
+    "rate": 0.36,
+    "by_material": {
+      "matte": 0.36,
+      "metal": 0.36,
+      "glass": 0.36
+    },
+    "new_rollouts": 150,
+    "seconds_per_rollout": 17.79
+  },
+  "m1_I2_smolvla_V3a_s0": {
+    "analysis_id": "m1_I2_smolvla_V3a_s0",
+    "run_id": "smolvla_V3a_s0",
+    "intervention": "I2_neutral",
+    "level": "neutral",
+    "n": 150,
+    "success": 30,
+    "rate": 0.2,
+    "by_material": {
+      "matte": 0.24,
+      "metal": 0.18,
+      "glass": 0.18
+    },
+    "new_rollouts": 150,
+    "seconds_per_rollout": 19.69
+  },
+  "m1_I3_smolvla_V3a_s0": {
+    "analysis_id": "m1_I3_smolvla_V3a_s0",
+    "run_id": "smolvla_V3a_s0",
+    "intervention": "I3_blur",
+    "level": "sigma5",
+    "n": 150,
+    "success": 34,
+    "rate": 0.2267,
+    "by_material": {
+      "matte": 0.24,
+      "metal": 0.22,
+      "glass": 0.22
+    },
+    "new_rollouts": 150,
+    "seconds_per_rollout": 20.67
+  },
+  "m1_I4_smolvla_V3a_s0": {
+    "analysis_id": "m1_I4_smolvla_V3a_s0",
+    "run_id": "smolvla_V3a_s0",
+    "intervention": "I4_noise",
+    "level": "std0.5",
+    "n": 150,
+    "success": 32,
+    "rate": 0.2133,
+    "by_material": {
+      "matte": 0.22,
+      "metal": 0.22,
+      "glass": 0.2
+    },
+    "new_rollouts": 150,
+    "seconds_per_rollout": 19.87
+  },
+  "m1_I2_smolvla_V3b_s0": {
+    "analysis_id": "m1_I2_smolvla_V3b_s0",
+    "run_id": "smolvla_V3b_s0",
+    "intervention": "I2_neutral",
+    "level": "neutral",
+    "n": 150,
+    "success": 8,
+    "rate": 0.0533,
+    "by_material": {
+      "matte": 0.0,
+      "metal": 0.06,
+      "glass": 0.1
+    },
+    "new_rollouts": 150,
+    "seconds_per_rollout": 23.01
+  },
+  "m1_I3_smolvla_V3b_s0": {
+    "analysis_id": "m1_I3_smolvla_V3b_s0",
+    "run_id": "smolvla_V3b_s0",
+    "intervention": "I3_blur",
+    "level": "sigma5",
+    "n": 150,
+    "success": 23,
+    "rate": 0.1533,
+    "by_material": {
+      "matte": 0.18,
+      "metal": 0.14,
+      "glass": 0.14
+    },
+    "new_rollouts": 150,
+    "seconds_per_rollout": 24.2
+  },
+  "m1_I4_smolvla_V3b_s0": {
+    "analysis_id": "m1_I4_smolvla_V3b_s0",
+    "run_id": "smolvla_V3b_s0",
+    "intervention": "I4_noise",
+    "level": "std0.5",
+    "n": 150,
+    "success": 26,
+    "rate": 0.1733,
+    "by_material": {
+      "matte": 0.18,
+      "metal": 0.18,
+      "glass": 0.16
+    },
+    "new_rollouts": 150,
+    "seconds_per_rollout": 23.52
+  },
+  "m1_ctx_wrist_act_C3_s0": {
+    "analysis_id": "m1_ctx_wrist_act_C3_s0",
+    "run_id": "act_C3_s0",
+    "intervention": "context_shuffle",
+    "level": "wrist_rgb",
+    "n": 150,
+    "success": 40,
+    "rate": 0.2667,
+    "by_material": {
+      "matte": 0.24,
+      "metal": 0.26,
+      "glass": 0.3
+    },
+    "new_rollouts": 150,
+    "seconds_per_rollout": 18.24
+  },
+  "m1_ctx_global_act_C3_s0": {
+    "analysis_id": "m1_ctx_global_act_C3_s0",
+    "run_id": "act_C3_s0",
+    "intervention": "context_shuffle",
+    "level": "global_rgb",
+    "n": 150,
+    "success": 18,
+    "rate": 0.12,
+    "by_material": {
+      "matte": 0.14,
+      "metal": 0.1,
+      "glass": 0.12
+    },
+    "new_rollouts": 150,
+    "seconds_per_rollout": 19.3
+  },
+  "m1_ctx_polar_rgb_act_C3_s0": {
+    "analysis_id": "m1_ctx_polar_rgb_act_C3_s0",
+    "run_id": "act_C3_s0",
+    "intervention": "context_shuffle",
+    "level": "polar_rgb",
+    "n": 150,
+    "success": 6,
+    "rate": 0.04,
+    "by_material": {
+      "matte": 0.06,
+      "metal": 0.0,
+      "glass": 0.06
+    },
+    "new_rollouts": 150,
+    "seconds_per_rollout": 19.9
+  },
+  "m1_ctx_wrist_act_C4_s0": {
+    "analysis_id": "m1_ctx_wrist_act_C4_s0",
+    "run_id": "act_C4_s0",
+    "intervention": "context_shuffle",
+    "level": "wrist_rgb",
+    "n": 150,
+    "success": 49,
+    "rate": 0.3267,
+    "by_material": {
+      "matte": 0.34,
+      "metal": 0.3,
+      "glass": 0.34
+    },
+    "new_rollouts": 150,
+    "seconds_per_rollout": 18.1
   }
 }
