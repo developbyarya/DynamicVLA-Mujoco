@@ -1,0 +1,340 @@
+{
+  "act_C1_s0__polar_rgb": {
+    "n_frames": 240,
+    "n_masks": 100,
+    "seconds_per_frame": 0.638,
+    "by_material": {
+      "matte": {
+        "object_area_frac": 0.0287,
+        "object_saliency_frac": 0.0465,
+        "object_saliency_enrichment": 1.6897,
+        "gripper_arm_saliency_frac": 0.1027,
+        "nmr_at_10": 0.8329
+      },
+      "metal": {
+        "object_area_frac": 0.0284,
+        "object_saliency_frac": 0.0487,
+        "object_saliency_enrichment": 1.7581,
+        "gripper_arm_saliency_frac": 0.0994,
+        "nmr_at_10": 0.8279
+      },
+      "glass": {
+        "object_area_frac": 0.0287,
+        "object_saliency_frac": 0.0437,
+        "object_saliency_enrichment": 1.6002,
+        "gripper_arm_saliency_frac": 0.1003,
+        "nmr_at_10": 0.8412
+      }
+    },
+    "deletion_sanity": {},
+    "weight_shuffle_sanity_mean_spearman": null
+  },
+  "act_C3_s0__polar_pol": {
+    "n_frames": 240,
+    "n_masks": 100,
+    "seconds_per_frame": 0.836,
+    "by_material": {
+      "matte": {
+        "object_area_frac": 0.0287,
+        "object_saliency_frac": 0.0264,
+        "object_saliency_enrichment": 0.9162,
+        "gripper_arm_saliency_frac": 0.1051,
+        "nmr_at_10": 0.8633,
+        "dolp_spearman_rho": -0.0363,
+        "dolp_spearman_p": 0.3549
+      },
+      "metal": {
+        "object_area_frac": 0.0284,
+        "object_saliency_frac": 0.0219,
+        "object_saliency_enrichment": 0.7976,
+        "gripper_arm_saliency_frac": 0.1001,
+        "nmr_at_10": 0.8817,
+        "dolp_spearman_rho": -0.0572,
+        "dolp_spearman_p": 0.3805
+      },
+      "glass": {
+        "object_area_frac": 0.0287,
+        "object_saliency_frac": 0.0482,
+        "object_saliency_enrichment": 1.7048,
+        "gripper_arm_saliency_frac": 0.0997,
+        "nmr_at_10": 0.8258,
+        "dolp_spearman_rho": -0.0122,
+        "dolp_spearman_p": 0.4268
+      }
+    },
+    "deletion_sanity": {
+      "k_5pct": {
+        "mean_ratio": 1.517,
+        "pass_rate": 0.75
+      },
+      "k_10pct": {
+        "mean_ratio": 1.555,
+        "pass_rate": 1.0
+      },
+      "k_20pct": {
+        "mean_ratio": 1.439,
+        "pass_rate": 1.0
+      }
+    },
+    "weight_shuffle_sanity_mean_spearman": 0.014
+  },
+  "act_C3_s0__polar_rgb": {
+    "n_frames": 240,
+    "n_masks": 100,
+    "seconds_per_frame": 0.796,
+    "by_material": {
+      "matte": {
+        "object_area_frac": 0.0287,
+        "object_saliency_frac": 0.0485,
+        "object_saliency_enrichment": 1.767,
+        "gripper_arm_saliency_frac": 0.1044,
+        "nmr_at_10": 0.8238
+      },
+      "metal": {
+        "object_area_frac": 0.0284,
+        "object_saliency_frac": 0.0511,
+        "object_saliency_enrichment": 1.8832,
+        "gripper_arm_saliency_frac": 0.1028,
+        "nmr_at_10": 0.8292
+      },
+      "glass": {
+        "object_area_frac": 0.0287,
+        "object_saliency_frac": 0.0415,
+        "object_saliency_enrichment": 1.539,
+        "gripper_arm_saliency_frac": 0.1043,
+        "nmr_at_10": 0.8379
+      }
+    },
+    "deletion_sanity": {},
+    "weight_shuffle_sanity_mean_spearman": null
+  },
+  "act_C4_s0__polar_pol": {
+    "n_frames": 240,
+    "n_masks": 100,
+    "seconds_per_frame": 1.339,
+    "by_material": {
+      "matte": {
+        "object_area_frac": 0.0287,
+        "object_saliency_frac": 0.027,
+        "object_saliency_enrichment": 0.9409,
+        "gripper_arm_saliency_frac": 0.0943,
+        "nmr_at_10": 0.8883,
+        "dolp_spearman_rho": -0.0734,
+        "dolp_spearman_p": 0.2267
+      },
+      "metal": {
+        "object_area_frac": 0.0284,
+        "object_saliency_frac": 0.0249,
+        "object_saliency_enrichment": 0.8686,
+        "gripper_arm_saliency_frac": 0.0954,
+        "nmr_at_10": 0.8871,
+        "dolp_spearman_rho": -0.0834,
+        "dolp_spearman_p": 0.2295
+      },
+      "glass": {
+        "object_area_frac": 0.0287,
+        "object_saliency_frac": 0.0374,
+        "object_saliency_enrichment": 1.2533,
+        "gripper_arm_saliency_frac": 0.0935,
+        "nmr_at_10": 0.8604,
+        "dolp_spearman_rho": -0.0414,
+        "dolp_spearman_p": 0.2961
+      }
+    },
+    "deletion_sanity": {
+      "k_5pct": {
+        "mean_ratio": 1.277,
+        "pass_rate": 0.583
+      },
+      "k_10pct": {
+        "mean_ratio": 1.439,
+        "pass_rate": 0.667
+      },
+      "k_20pct": {
+        "mean_ratio": 1.35,
+        "pass_rate": 1.0
+      }
+    },
+    "weight_shuffle_sanity_mean_spearman": -0.0169
+  },
+  "act_C5_s0__polar_pol": {
+    "n_frames": 240,
+    "n_masks": 100,
+    "seconds_per_frame": 0.799,
+    "by_material": {
+      "matte": {
+        "object_area_frac": 0.0287,
+        "object_saliency_frac": 0.0282,
+        "object_saliency_enrichment": 0.9807,
+        "gripper_arm_saliency_frac": 0.1137,
+        "nmr_at_10": 0.8533,
+        "dolp_spearman_rho": 0.0214,
+        "dolp_spearman_p": 0.3893
+      },
+      "metal": {
+        "object_area_frac": 0.0284,
+        "object_saliency_frac": 0.0275,
+        "object_saliency_enrichment": 0.943,
+        "gripper_arm_saliency_frac": 0.1093,
+        "nmr_at_10": 0.8521,
+        "dolp_spearman_rho": 0.0115,
+        "dolp_spearman_p": 0.4052
+      },
+      "glass": {
+        "object_area_frac": 0.0287,
+        "object_saliency_frac": 0.0253,
+        "object_saliency_enrichment": 0.8734,
+        "gripper_arm_saliency_frac": 0.1172,
+        "nmr_at_10": 0.8446,
+        "dolp_spearman_rho": 0.011,
+        "dolp_spearman_p": 0.4213
+      }
+    },
+    "deletion_sanity": {},
+    "weight_shuffle_sanity_mean_spearman": null
+  },
+  "smolvla_V1_s0__camera2": {
+    "n_frames": 60,
+    "n_masks": 40,
+    "deviation": "SmolVLA est 39.60s/frame at N=100 (>3.0s threshold in config/analysis.yaml); reduced to N=40 masks on 60 balanced frames.",
+    "seconds_per_frame": 15.392,
+    "by_material": {
+      "matte": {
+        "object_area_frac": 0.0293,
+        "object_saliency_frac": 0.0513,
+        "object_saliency_enrichment": 1.7742,
+        "gripper_arm_saliency_frac": 0.0775,
+        "nmr_at_10": 0.8533
+      },
+      "metal": {
+        "object_area_frac": 0.0293,
+        "object_saliency_frac": 0.0536,
+        "object_saliency_enrichment": 1.8928,
+        "gripper_arm_saliency_frac": 0.0796,
+        "nmr_at_10": 0.8483
+      },
+      "glass": {
+        "object_area_frac": 0.0294,
+        "object_saliency_frac": 0.0499,
+        "object_saliency_enrichment": 1.7419,
+        "gripper_arm_saliency_frac": 0.0775,
+        "nmr_at_10": 0.855
+      }
+    },
+    "deletion_sanity": {
+      "k_5pct": {
+        "mean_ratio": 2.157,
+        "pass_rate": 0.667
+      },
+      "k_10pct": {
+        "mean_ratio": 2.778,
+        "pass_rate": 1.0
+      },
+      "k_20pct": {
+        "mean_ratio": 1.761,
+        "pass_rate": 0.833
+      }
+    },
+    "weight_shuffle_sanity_mean_spearman": null
+  },
+  "smolvla_V3a_s0__camera2": {
+    "n_frames": 60,
+    "n_masks": 40,
+    "deviation": "SmolVLA est 37.71s/frame at N=100 (>3.0s threshold in config/analysis.yaml); reduced to N=40 masks on 60 balanced frames.",
+    "seconds_per_frame": 16.446,
+    "by_material": {
+      "matte": {
+        "object_area_frac": 0.0293,
+        "object_saliency_frac": 0.0315,
+        "object_saliency_enrichment": 1.0757,
+        "gripper_arm_saliency_frac": 0.0894,
+        "nmr_at_10": 0.8667,
+        "dolp_spearman_rho": 0.0233,
+        "dolp_spearman_p": 0.4915
+      },
+      "metal": {
+        "object_area_frac": 0.0293,
+        "object_saliency_frac": 0.0315,
+        "object_saliency_enrichment": 1.081,
+        "gripper_arm_saliency_frac": 0.0887,
+        "nmr_at_10": 0.87,
+        "dolp_spearman_rho": 0.0237,
+        "dolp_spearman_p": 0.5294
+      },
+      "glass": {
+        "object_area_frac": 0.0294,
+        "object_saliency_frac": 0.0468,
+        "object_saliency_enrichment": 1.6846,
+        "gripper_arm_saliency_frac": 0.0893,
+        "nmr_at_10": 0.8317,
+        "dolp_spearman_rho": 0.0177,
+        "dolp_spearman_p": 0.3886
+      }
+    },
+    "deletion_sanity": {
+      "k_5pct": {
+        "mean_ratio": 1.123,
+        "pass_rate": 0.667
+      },
+      "k_10pct": {
+        "mean_ratio": 1.041,
+        "pass_rate": 0.5
+      },
+      "k_20pct": {
+        "mean_ratio": 1.251,
+        "pass_rate": 0.833
+      }
+    },
+    "weight_shuffle_sanity_mean_spearman": 0.0284
+  },
+  "smolvla_V3b_s0__camera2": {
+    "n_frames": 60,
+    "n_masks": 40,
+    "deviation": "SmolVLA est 38.56s/frame at N=100 (>3.0s threshold in config/analysis.yaml); reduced to N=40 masks on 60 balanced frames.",
+    "seconds_per_frame": 16.531,
+    "by_material": {
+      "matte": {
+        "object_area_frac": 0.0293,
+        "object_saliency_frac": 0.048,
+        "object_saliency_enrichment": 1.7726,
+        "gripper_arm_saliency_frac": 0.0789,
+        "nmr_at_10": 0.8567,
+        "dolp_spearman_rho": 0.0107,
+        "dolp_spearman_p": 0.5565
+      },
+      "metal": {
+        "object_area_frac": 0.0293,
+        "object_saliency_frac": 0.052,
+        "object_saliency_enrichment": 1.8945,
+        "gripper_arm_saliency_frac": 0.0792,
+        "nmr_at_10": 0.84,
+        "dolp_spearman_rho": 0.0004,
+        "dolp_spearman_p": 0.4818
+      },
+      "glass": {
+        "object_area_frac": 0.0294,
+        "object_saliency_frac": 0.0389,
+        "object_saliency_enrichment": 1.5133,
+        "gripper_arm_saliency_frac": 0.0842,
+        "nmr_at_10": 0.8667,
+        "dolp_spearman_rho": 0.0171,
+        "dolp_spearman_p": 0.4624
+      }
+    },
+    "deletion_sanity": {
+      "k_5pct": {
+        "mean_ratio": 1.542,
+        "pass_rate": 0.667
+      },
+      "k_10pct": {
+        "mean_ratio": 1.273,
+        "pass_rate": 0.5
+      },
+      "k_20pct": {
+        "mean_ratio": 1.418,
+        "pass_rate": 0.833
+      }
+    },
+    "weight_shuffle_sanity_mean_spearman": 0.0435
+  }
+}
