@@ -30,7 +30,8 @@ def compute_frame_physics_covariates(
     obj_mask = (mask_mat >= 1) & (mask_mat <= 3)
     n_obj = int(np.sum(obj_mask))
 
-    dolp = np.asarray(polar_cam["dolp"], dtype=np.float64)
+    dolp_raw = polar_cam["DoLP"] if "DoLP" in polar_cam else polar_cam["dolp"]
+    dolp = np.asarray(dolp_raw, dtype=np.float64)
     depth_clean = np.asarray(polar_cam["depth_clean"], dtype=np.float64)
     depth_sensor = np.asarray(polar_cam["depth_sensor"], dtype=np.float64)
     intr = polar_cam["intrinsics"]
