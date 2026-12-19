@@ -98,9 +98,14 @@ def extract_smolvla_polar_feature(
     from polgrasp.analysis.m1_runner import _to_smolvla_batch
 
     batch = preprocessor(_to_smolvla_batch(vla_obs, device))
-    img = batch["observation.images.camera2"]
-    if img.ndim == 3:
-        img = img.unsqueeze(0)
+    if hasattr(policy, "prepare_images"):
+        imgs_list, _ = policy.prepare_images(batch)
+        # camera2 is index 1 in [camera1, camera2, camera3]
+        img = imgs_list[1] if len(imgs_list) > 1 else imgs_list[0]
+    else:
+        img = batch["observation.images.camera2"]
+        if img.ndim == 3:
+            img = img.unsqueeze(0)
 
     # Locate SmolVLM vision encoder cleanly across LeRobot 0.7.0 SmolVLA structure
     vlm_expert = getattr(policy, "model", policy)
