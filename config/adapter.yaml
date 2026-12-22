@@ -1,0 +1,232 @@
+# Frozen Plan E (SmolVLA Polarization Side-Channel Adapter) configuration — written BEFORE running T2–T7.
+# NEVER modify values after viewing test results. All deviations must be logged in reports/adapter/.
+version: 1
+frozen_stage: T1_pre_execution
+frozen_date: "2026-12-22"
+dataset_sha256: 9fc388424238c5a731d4195ff2a0ff33b683fe43df01fac91963b2aead1dddc5
+
+worker:
+  name: colab-l4
+  gpu: "NVIDIA L4"
+  dtype: bfloat16
+  mujoco_gl: egl
+  rate_units_per_hour: 2.73
+  balance_at_t1_units: 361.26
+
+base_policy:
+  # Identical to frozen Plan C V1 (config/vla_train.yaml) — NEVER unfreeze VLM or SigLIP
+  policy_path: lerobot/smolvla_base
+  freeze_vision_encoder: true
+  train_expert_only: true
+  train_state_proj: true
+  chunk_size: 50
+  n_action_steps: 50
+  instruction: "pick up the object"
+  camera_map:
+    camera1: observation.images.wrist_rgb
+    camera2: observation.images.polar_rgb
+    camera3: observation.images.global_rgb
+  adapter_batch_key: observation.pol
+
+adapter:
+  in_channels_default: 3          # 3 for A2/A3/A4; 6 for optional A5 [RGB, P]
+  stem_channels: [32, 64, 128, 128]
+  norm: groupnorm
+  num_groups: 8
+  activation: gelu
+  pool_grid: [4, 4]               # 4x4 = 16 polarization tokens
+  num_tokens: 16
+  vlm_hidden_size: 960            # Read dynamically from vlm_with_expert.config.text_config.hidden_size
+  gate_init: 0.0                  # Scalar tanh-gated, exact zero-init
+  token_scale_sqrt_d: true        # Match SmolVLA image embedding scale (sqrt(hidden_size))
+  prefix_att_mask_val: 0          # Same attention block as SigLIP image tokens
+  aux_head:
+    dense_map_size: [30, 40]      # Matches 4x strided conv output from 240x320 -> 15x20 upsampled x2 (or direct 15x20)
+    normal_loss: cosine           # 1 - cos(pred_n, gt_n) inside object mask
+    depth_loss: l1                # L1 on clean depth inside object mask (meters)
+    mask_loss: bce                # BCEWithLogitsLoss on binary object mask
+    material_loss: cross_entropy  # 3-way CE (matte=0, metal=1, glass=2) from pooled stem feature
+    weights:
+      normal: 1.0
+      depth: 1.0
+      mask: 1.0
+      material: 0.5
+
+label_bank:
+  frame_stride: 5                 # Every 5th frame of all 600 episodes (54,000 / 5 = 10,800 frames)
+  sidecar_root: "drive:mujoco_pol/plane/label_bank"
+  map_size: [15, 20]              # Downsampled spatial supervision aligned to CNN stem output (240/16 x 320/16)
+  replay_check_episodes: 6        # 2 meshes x 3 materials deterministic replay verification
+  replay_max_state_err: 1.0e-4
+  replay_max_pixel_mae: 2.0       # uint8 [0..255]; fallback to state+object_pose re-render if exceeded
+
+conditions:
+  A1:
+    role: v1_baseline
+    new_run: false
+    checkpoint: "drive:mujoco_pol/planc/checkpoints/smolvla_V1_s0_pretrained.tar.zst"
+    eval_jsonl: "reports/vla/results_s0/smolvla_V1_s0.jsonl"
+  A2:
+    role: rgb_adapter_control
+    adapter_input: polar_rgb
+    shuffle_pol: false
+    freeze_adapter_stage_b: false
+    stage_b_seed0: true
+  A3:
+    role: pol_adapter_main
+    adapter_input: polar_pol
+    shuffle_pol: false
+    freeze_adapter_stage_b: false
+    stage_b_seed0: true
+  A4:
+    role: shuffled_pol_adapter_control
+    adapter_input: polar_pol
+    shuffle_pol: true
+    freeze_adapter_stage_b: false
+    stage_b_seed0: true
+  A5:
+    role: optional_rgbp_6ch_adapter
+    adapter_input: polar_rgb_and_pol
+    enabled: false                # Only if explicitly approved by user
+  A6:
+    role: optional_frozen_adapter_stage_b
+    adapter_input: polar_pol
+    freeze_adapter_stage_b: true
+    enabled: false                # Only if explicitly approved by user
+
+shuffle_control:
+  # Fixed pose-seed derangement shared identically in Stage A, Stage B, and closed-loop eval
+  mapping_seed: 20261222
+  exclude_same_pose_seed: true
+
+stage_a:
+  # Adapter-only pretraining (stem + aux_head, no policy)
+  epochs: 40
+  batch_size: 64
+  optimizer: adamw
+  lr: 1.0e-3
+  weight_decay: 1.0e-4
+  scheduler: cosine
+  seed: 0
+  gate_g1:
+    # Held-out test-split thresholds for A3 (compare against Plan D ImageNet-P probe R2=0.115 & A4 shuffled-P)
+    min_normal_r2: 0.30
+    min_normal_r2_gain_over_imagenet_p: 0.15  # >= 0.115 + 0.15 = 0.265 -> binding floor is 0.30
+    imagenet_p_ref_normal_r2: 0.115
+    imagenet_p_ref_normal_cos: 0.941
+    imagenet_p_ref_depth_r2: 0.372
+    imagenet_p_ref_material_acc: 0.725
+    a4_must_stay_near_chance: true
+
+stage_b:
+  # Policy fine-tuning (expert + adapter + gate; frozen VLM & SigLIP; frozen V1 recipe)
+  batch_size: 32
+  steps: 12500
+  save_freq: 2500
+  keep_last_ckpts: 2
+  dtype: bfloat16
+  expert_lr: 1.0e-4
+  adapter_lr: 1.0e-4
+  optimizer_betas: [0.9, 0.95]
+  optimizer_eps: 1.0e-8
+  optimizer_weight_decay: 1.0e-10
+  grad_clip_norm: 10.0
+  scheduler_warmup_steps: 1000
+  scheduler_decay_steps: 30000
+  scheduler_decay_lr: 2.5e-6
+  p_drop_polar_rgb: 0.30          # Modality dropout on polar RGB (SigLIP camera2 + A2/A5 RGB channels)
+  aux_loss_lambda: 0.10           # Weight on auxiliary physics loss on frames that have sidecar labels
+  seed: 0
+  smoke_steps: 200                # T4 smoke test on L4 for exact s/step and peak VRAM
+
+evaluation:
+  eval_poses_file: "drive:mujoco_pol/planb/eval_poses.json"
+  materials: ["matte", "metal", "glass"]
+  full_rollouts: 300              # 50 poses/mesh x 2 meshes x 3 materials
+  analysis_rollouts: 150          # First 25 poses/mesh x 2 meshes x 3 materials
+  bootstrap_resamples: 10000
+  bootstrap_seed: 42
+  primary_tests:
+    # 4 Holm-Bonferroni corrected primary tests (alpha = 0.05)
+    correction: holm
+    alpha: 0.05
+    comparisons:
+      - {a: A3, b: A4, material: glass}
+      - {a: A3, b: A4, material: metal}
+      - {a: A3, b: A2, material: glass}
+      - {a: A3, b: A2, material: metal}
+  reading_rules:
+    forced_use_succeeded: "I1 shuffle on A3 adapter P lowers glass or metal success with 95% CI excluding 0, and matching I1 on A4 and A2 does not"
+    polarization_helps: "A3 > A4 AND A3 > A2 on primary tests (Holm-corrected)"
+    forced_but_no_benefit: "I1 drop on A3 without A3 > A2"
+    no_use: "Neither I1 drop nor A3 > A2"
+    matte_artifact_flag_pp: 10.0
+
+t6_analysis:
+  # Reuse Plan D pipeline on A2, A3, A4 (seed 0) + M6 adapter diagnostics
+  i0_gate_runs: ["A2", "A3", "A4"]          # 3 x 150 = 450 rollouts
+  i1_shuffle_a3_rollouts: 300               # Full 300 rollouts on A3
+  i1_shuffle_ctrl_runs: ["A2", "A4"]        # 2 x 150 = 300 rollouts
+  context_ablation_a3_streams: ["observation.images.camera1", "observation.images.camera2", "observation.images.camera3"]  # 3 x 150 = 450
+  m3a_pol_noise_a3_levels: [0.0, 2.0, 4.0, 8.0]  # 4 x 150 = 600 (1.0x reused from I0)
+  m2_pairs: [["A3", "A2"], ["A3", "A1"]]
+  m5_runs: ["A2", "A3", "A4"]               # Probe both adapter tokens and SigLIP features
+  m4_saliency:
+    runs: ["A2", "A3", "A4"]
+    n_masks: 40                             # Plan D fallback (40 masks on 60 frames)
+    n_frames: 60
+    patch_size_px: 16
+    blur_sigma_px: 11.0
+  m6_diagnostics: ["gate_trajectory", "token_norms", "expert_attention_share_pol_vs_img"]
+
+# Projected Compute Budget on Colab L4 (2.73 units/hr; current balance: 361.26 units)
+# Basis from Plan C & Plan D measurements:
+#   - Plan C V1 (frozen VLM, bs=32, bf16): 2.47 steps/s on 4090 (1.40 h for 12.5k steps, 10.33 GB VRAM)
+#   - Scaling 4090 -> L4 (bf16 tensor-core/bandwidth ~2.8-3.3x slower): ~0.82 steps/s (1.22 s/step) -> ~4.2 h per 12.5k run (verified in T4 200-step smoke!)
+#   - Plan D measured L4 SmolVLA eval (hardware EGL + live polar): 20.5 s/rollout -> 1.71 h per 300 ro, 0.85 h per 150 ro
+projected_budget_colab_l4:
+  rate_units_per_hour: 2.73
+  current_balance_units: 361.26
+  T2_label_bank_and_replay_check:
+    rollouts: 0
+    est_hours: 0.4
+    est_units: 1.1
+  T3_stage_a_A2_A3_A4:
+    rollouts: 0
+    est_hours: 0.3
+    est_units: 0.8
+  T4_smoke_200_steps:
+    rollouts: 0
+    est_hours: 0.15
+    est_units: 0.4
+  T5_stage_b_seed0_A2_A3_A4:
+    train_runs: 3
+    train_est_hours: 12.6         # 3 x 4.2 h (updated after T4 200-step smoke measurement)
+    eval_rollouts: 900            # 3 x 300 rollouts
+    eval_est_hours: 5.1           # 900 x 20.5s / 3600
+    total_est_hours: 17.7
+    est_units: 48.3
+  T6_analysis_and_M6:
+    rollouts: 2100                # 450 I0 + 600 I1 + 450 ctx + 600 M3a
+    rollout_est_hours: 12.0       # 2100 x 20.5s / 3600
+    m2_m4_m5_m6_est_hours: 0.8
+    total_est_hours: 12.8
+    est_units: 34.9
+  subtotal_T2_to_T6_seed0_firm:
+    total_rollouts: 3000
+    est_hours: 31.35
+    est_units: 85.5
+  optional_A5_A6_if_approved:
+    train_runs: 2
+    eval_rollouts: 600
+    est_hours: 11.8
+    est_units: 32.2
+  conditional_T8_seeds_1_and_2:
+    train_runs: 6
+    eval_rollouts: 1800
+    est_hours: 35.4
+    est_units: 96.6
+  grand_total_if_all_conditional_approved:
+    total_rollouts: 5400
+    est_hours: 78.55
+    est_units: 214.3
