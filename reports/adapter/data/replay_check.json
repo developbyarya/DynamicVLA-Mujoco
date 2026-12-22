@@ -1,0 +1,72 @@
+{
+  "passed": false,
+  "thresholds": {
+    "max_state_err": 0.0001,
+    "max_pixel_mae": 2.0
+  },
+  "worst_state_err": 0.0032465,
+  "worst_polar_rgb_mae_u8": 0.6188,
+  "worst_polar_pol_mae_u8": 64.9592,
+  "episodes": [
+    {
+      "episode_id": 0,
+      "seed": 1000,
+      "mesh": "2-bottle3",
+      "material": "matte",
+      "n_steps": 90,
+      "max_state_err": 0.0032465,
+      "max_polar_rgb_mae_u8": 0.6188,
+      "max_polar_pol_mae_u8": 51.583
+    },
+    {
+      "episode_id": 1,
+      "seed": 1000,
+      "mesh": "2-bottle3",
+      "material": "metal",
+      "n_steps": 90,
+      "max_state_err": 0.0032465,
+      "max_polar_rgb_mae_u8": 0.61,
+      "max_polar_pol_mae_u8": 64.9592
+    },
+    {
+      "episode_id": 2,
+      "seed": 1000,
+      "mesh": "2-bottle3",
+      "material": "glass",
+      "n_steps": 90,
+      "max_state_err": 0.0032465,
+      "max_polar_rgb_mae_u8": 0.6141,
+      "max_polar_pol_mae_u8": 61.9128
+    },
+    {
+      "episode_id": 300,
+      "seed": 11000,
+      "mesh": "38-glass5",
+      "material": "matte",
+      "n_steps": 90,
+      "max_state_err": 0.0032465,
+      "max_polar_rgb_mae_u8": 0.56,
+      "max_polar_pol_mae_u8": 63.4423
+    },
+    {
+      "episode_id": 301,
+      "seed": 11000,
+      "mesh": "38-glass5",
+      "material": "metal",
+      "n_steps": 90,
+      "max_state_err": 0.0032465,
+      "max_polar_rgb_mae_u8": 0.5533,
+      "max_polar_pol_mae_u8": 63.658
+    },
+    {
+      "episode_id": 302,
+      "seed": 11000,
+      "mesh": "38-glass5",
+      "material": "glass",
+      "n_steps": 90,
+      "max_state_err": 0.0032465,
+      "max_polar_rgb_mae_u8": 0.5545,
+      "max_polar_pol_mae_u8": 54.9671
+    }
+  ]
+}

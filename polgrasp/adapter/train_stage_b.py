@@ -23,7 +23,7 @@ import numpy as np
 import torch
 from torch.utils.data import DataLoader, Dataset
 
-from polgrasp.adapter.label_bank import LabelBankIndex
+from polgrasp.adapter.label_bank import LabelBankIndex, build_pose_seed_shuffle_map
 from polgrasp.adapter.model import (
     ADAPTER_BATCH_KEY,
     SmolVLAPolAdapterPolicy,
@@ -76,15 +76,27 @@ class AdapterStageBDataset(Dataset):
             rec = self.ep_to_meta[e]
             self.seed_mat_to_ep[(str(rec["mesh"]), str(rec["material"]), int(rec["seed"]))] = e
 
+        # Build per-mesh deterministic derangement (`seed=20261222`) matching `eval_adapter.py`
+        # so every (mesh, material, donor_seed) exists and never crosses meshes.
+        seeds_by_mesh: dict[str, set[int]] = {}
+        for e in seen_eps:
+            rec = self.ep_to_meta[e]
+            seeds_by_mesh.setdefault(str(rec["mesh"]), set()).add(int(rec["seed"]))
+        self.per_mesh_shuffle_map: dict[str, dict[int, int]] = {
+            m: build_pose_seed_shuffle_map(sorted(s_set), seed=20261222)
+            for m, s_set in seeds_by_mesh.items()
+        }
+
     def __len__(self) -> int:
         return len(self.base_ds)
 
     def _get_donor_polar_pol(self, ep_id: int, frame_idx: int) -> torch.Tensor:
         rec = self.ep_to_meta[ep_id]
+        mesh = str(rec["mesh"])
         p_seed = int(rec["seed"])
-        d_seed = int(self.shuffle_map_train[str(p_seed)])
+        d_seed = int(self.per_mesh_shuffle_map[mesh][p_seed])
         assert d_seed != p_seed, f"A4 shuffle map leaked identical pose seed {p_seed}"
-        d_ep = self.seed_mat_to_ep[(str(rec["mesh"]), str(rec["material"]), d_seed)]
+        d_ep = self.seed_mat_to_ep[(mesh, str(rec["material"]), d_seed)]
         d_fr = min(frame_idx, self.ep_len[d_ep] - 1)
         d_ds_i = self.ep_frame_to_ds_idx[(d_ep, d_fr)]
         return self.base_ds[d_ds_i]["observation.images.polar_pol"]
