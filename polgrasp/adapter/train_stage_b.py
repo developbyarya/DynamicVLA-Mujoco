@@ -226,7 +226,7 @@ def train_stage_b(
     resume: bool = True,
 ) -> dict[str, Any]:
     """Run Stage B policy+adapter training (frozen VLM & SigLIP, V1 recipe, resumable checkpoints)."""
-    from lerobot.datasets.lerobot_dataset import LeRobotDataset
+    from lerobot.datasets.lerobot_dataset import LeRobotDataset, LeRobotDatasetMetadata
     from lerobot.policies.factory import make_pre_post_processors
     from lerobot.policies.smolvla.modeling_smolvla import SmolVLAPolicy
 
@@ -263,7 +263,9 @@ def train_stage_b(
     assert len(train_ep_ids) > 0, "Empty train_episode_ids!"
     assert not (set(train_ep_ids) & non_train_ids), "CRITICAL LEAKAGE: non-train episode in train_episode_ids!"
 
-    delta_timestamps = {"action": [i / 20.0 for i in range(int(bp_cfg["chunk_size"]))]}
+    ds_meta = LeRobotDatasetMetadata(repo_id="local/polarimetric_grasp", root=lerobot_train_root)
+    fps = float(ds_meta.fps)
+    delta_timestamps = {"action": [i / fps for i in range(int(bp_cfg["chunk_size"]))]}
     base_ds = LeRobotDataset(
         repo_id="local/polarimetric_grasp",
         root=lerobot_train_root,
