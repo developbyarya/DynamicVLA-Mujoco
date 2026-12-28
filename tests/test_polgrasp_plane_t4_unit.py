@@ -87,9 +87,13 @@ def run_full_torch_lerobot_tests(base_policy_path: str = "lerobot/smolvla_base")
     }
     preprocessor, postprocessor = make_pre_post_processors(policy_cfg=base_policy.config, dataset_stats=dummy_stats)
 
-    ad_cfg = PolAdapterConfig(in_channels=3, vlm_hidden_size=vlm_hidden)
+    ad_cfg = PolAdapterConfig(
+        in_channels=3,
+        vlm_hidden_size=vlm_hidden,
+        in_mean=(0.21, 0.49, 0.53),
+        in_std=(0.18, 0.24, 0.22),
+    )
     adapter = PolAdapter(ad_cfg).to(device)
-    adapter.set_input_stats(np.array([0.21, 0.49, 0.53], np.float32), np.array([0.18, 0.24, 0.22], np.float32))
     policy = SmolVLAPolAdapterPolicy(base_policy, adapter, condition="A3").to(device)
 
     # --- Test 5: Neutral equals zeros after normalization ---
