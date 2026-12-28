@@ -224,6 +224,8 @@ def train_stage_b(
     seed: int = 0,
     num_workers: int = 4,
     resume: bool = True,
+    use_sdpa: bool = True,
+    compile_frozen_vision: bool = True,
 ) -> dict[str, Any]:
     """Run Stage B policy+adapter training (frozen VLM & SigLIP, V1 recipe, resumable checkpoints)."""
     from lerobot.datasets.lerobot_dataset import LeRobotDataset, LeRobotDatasetMetadata
@@ -380,6 +382,33 @@ def train_stage_b(
     drop_gen.manual_seed(int(seed) * 1009 + start_step)
 
     policy.train()
+    # Optional non-invasive CUDA accelerations (never edits lerobot; unwrapped cleanly before checkpoint saves)
+    vwe = policy.base_policy.model.vlm_with_expert
+    orig_get_iface = vwe.get_attention_interface
+    orig_vision_model = vwe.get_vlm_model().vision_model
+    compiled_vision_model = None
+    if torch.cuda.is_available() and use_sdpa:
+        import torch.nn.functional as _F
+
+        def _sdpa_attn(attention_mask, batch_size, head_dim, query_states, key_states, value_states):
+            q = query_states.transpose(1, 2)
+            k = key_states.transpose(1, 2)
+            v = value_states.transpose(1, 2)
+            n_rep = q.shape[1] // k.shape[1]
+            if n_rep > 1:
+                k = k.repeat_interleave(n_rep, dim=1)
+                v = v.repeat_interleave(n_rep, dim=1)
+            dt = q.dtype
+            out = _F.scaled_dot_product_attention(
+                q, k.to(dt), v.to(dt), attn_mask=attention_mask[:, None, :, :], scale=head_dim**-0.5
+            )
+            return out.transpose(1, 2).reshape(batch_size, -1, q.shape[1] * head_dim)
+
+        vwe.get_attention_interface = lambda: _sdpa_attn
+    if torch.cuda.is_available() and compile_frozen_vision:
+        compiled_vision_model = torch.compile(orig_vision_model)
+        vwe.get_vlm_model().vision_model = compiled_vision_model
+
     data_iter = iter(loader)
     t_start = time.perf_counter()
     if torch.cuda.is_available():
@@ -475,6 +504,7 @@ def train_stage_b(
         if (save_freq > 0 and step % save_freq == 0 and step < total_steps):
             c_dir = ckpt_root / f"step_{step:06d}"
             c_dir.mkdir(parents=True, exist_ok=True)
+            vwe.get_vlm_model().vision_model = orig_vision_model
             torch.save(
                 {
                     "step": step,
@@ -484,9 +514,13 @@ def train_stage_b(
                 },
                 c_dir / "train_state.pt",
             )
+            if compiled_vision_model is not None:
+                vwe.get_vlm_model().vision_model = compiled_vision_model
             _cleanup_old_checkpoints(output_dir, keep_last=int(sb.get("keep_last_ckpts", 2)))
 
-    # Save final pretrained_model checkpoint (weights + adapter + pre/postprocessors)
+    # Restore original unwrapped modules before saving final pretrained_model checkpoint
+    vwe.get_attention_interface = orig_get_iface
+    vwe.get_vlm_model().vision_model = orig_vision_model
     final_dir = output_dir / "pretrained_model"
     policy.save_pretrained(final_dir, preprocessor=preprocessor, postprocessor=postprocessor)
 
