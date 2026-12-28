@@ -289,6 +289,9 @@ def evaluate_adapter_run(
     shuffle_mapping_seed: int = PLAN_E_SHUFFLE_SEED,
     export_videos_dir: Path | None = None,
     max_videos: int = 6,
+    shard_index: int = 0,
+    num_shards: int = 1,
+    existing_jsonl: Path | None = None,
 ) -> dict[str, Any]:
     """Resumable closed-loop evaluation (300 or 150 rollouts) for Plan E adapter conditions and T6 interventions."""
     from pol_env import PolSimEnv
@@ -300,6 +303,8 @@ def evaluate_adapter_run(
     result_jsonl = Path(result_jsonl)
     result_jsonl.parent.mkdir(parents=True, exist_ok=True)
     completed_keys = load_completed_rollout_keys(result_jsonl)
+    if existing_jsonl is not None and Path(existing_jsonl).is_file():
+        completed_keys |= load_completed_rollout_keys(Path(existing_jsonl))
 
     trimmed_meshes: dict[str, Any] = {}
     for m_name, m_info in eval_data["meshes"].items():
@@ -370,6 +375,8 @@ def evaluate_adapter_run(
                 return donor_cache[ck]
 
             for pose_idx, pose_entry in enumerate(poses_list):
+                if int(num_shards) > 1 and (pose_idx % int(num_shards)) != int(shard_index):
+                    continue
                 pose_id = int(pose_entry.get("pose_seed", pose_idx))
                 for mat in materials:
                     if (m_name, pose_id, mat) in completed_keys:
@@ -513,3 +520,174 @@ def paired_bootstrap_and_holm(
         results[idx_r]["p_holm"] = round(running_max, 5)
         results[idx_r]["significant_holm"] = bool(running_max < float(alpha))
     return results
+
+
+def evaluate_adapter_run_parallel(
+    *,
+    num_workers: int = 4,
+    run_id: str,
+    condition: str,
+    checkpoint_dir: str | Path,
+    eval_poses_file: Path,
+    result_jsonl: Path,
+    repo_root: Path,
+    analysis_id: str | None = None,
+    intervention: str = "I0_none",
+    intervention_target_key: str | None = None,
+    pol_noise_mult: float = 1.0,
+    level: str | float | None = None,
+    rollout_seed_offset: int = 0,
+    max_poses_per_mesh: int | None = None,
+    export_videos_dir: Path | None = None,
+    max_videos: int = 6,
+) -> dict[str, Any]:
+    """Run sharded parallel subprocess evaluation sharing one high-VRAM GPU (e.g. A100 80GB), then merge atomically."""
+    import os
+    import subprocess
+    import sys
+
+    if int(num_workers) <= 1:
+        return evaluate_adapter_run(
+            run_id=run_id,
+            condition=condition,
+            checkpoint_dir=checkpoint_dir,
+            eval_poses_file=eval_poses_file,
+            result_jsonl=result_jsonl,
+            repo_root=repo_root,
+            analysis_id=analysis_id,
+            intervention=intervention,
+            intervention_target_key=intervention_target_key,
+            pol_noise_mult=pol_noise_mult,
+            level=level,
+            rollout_seed_offset=rollout_seed_offset,
+            max_poses_per_mesh=max_poses_per_mesh,
+            export_videos_dir=export_videos_dir,
+            max_videos=max_videos,
+        )
+
+    result_jsonl = Path(result_jsonl)
+    result_jsonl.parent.mkdir(parents=True, exist_ok=True)
+    t0 = time.perf_counter()
+    shard_files: list[Path] = []
+    procs: list[subprocess.Popen[Any]] = []
+    env = dict(os.environ)
+    env["PYTHONPATH"] = f"{repo_root}:{env.get('PYTHONPATH', '')}".rstrip(":")
+    env["MUJOCO_GL"] = "egl"
+    env["PYOPENGL_PLATFORM"] = "egl"
+
+    for s_idx in range(int(num_workers)):
+        sf = result_jsonl.with_name(f"{result_jsonl.stem}.shard{s_idx}.jsonl")
+        shard_files.append(sf)
+        cmd = [
+            sys.executable,
+            "-m",
+            "polgrasp.adapter.eval_adapter",
+            "--run-id", str(run_id),
+            "--condition", str(condition),
+            "--checkpoint-dir", str(checkpoint_dir),
+            "--eval-poses-file", str(eval_poses_file),
+            "--result-jsonl", str(sf),
+            "--existing-jsonl", str(result_jsonl),
+            "--repo-root", str(repo_root),
+            "--intervention", str(intervention),
+            "--pol-noise-mult", str(pol_noise_mult),
+            "--rollout-seed-offset", str(rollout_seed_offset),
+            "--shard-index", str(s_idx),
+            "--num-shards", str(int(num_workers)),
+        ]
+        if analysis_id is not None:
+            cmd += ["--analysis-id", str(analysis_id)]
+        if intervention_target_key is not None:
+            cmd += ["--intervention-target-key", str(intervention_target_key)]
+        if level is not None:
+            cmd += ["--level", str(level)]
+        if max_poses_per_mesh is not None:
+            cmd += ["--max-poses-per-mesh", str(int(max_poses_per_mesh))]
+        if s_idx == 0 and export_videos_dir is not None and int(max_videos) > 0:
+            cmd += ["--export-videos-dir", str(export_videos_dir), "--max-videos", str(int(max_videos))]
+        procs.append(subprocess.Popen(cmd, env=env))
+
+    rcs = [p.wait() for p in procs]
+    if any(rc != 0 for rc in rcs):
+        raise RuntimeError(f"Parallel eval shards failed for {run_id}: exit codes={rcs}")
+
+    # Merge existing + all shard JSONLs deduplicating by (mesh, pose_id, material) in canonical order
+    merged: dict[tuple[str, int, str], dict[str, Any]] = {}
+    for src in [result_jsonl, *shard_files]:
+        if src.is_file():
+            for ln in src.read_text(encoding="utf-8").splitlines():
+                if not ln.strip():
+                    continue
+                rec = json.loads(ln)
+                key = (str(rec["mesh"]), int(rec["pose_id"]), str(rec["material"]))
+                merged[key] = rec
+
+    ordered_keys = sorted(merged.keys(), key=lambda k: (k[0], k[1], MAT_SEED_OFFSET.get(k[2], 9)))
+    tmp_out = result_jsonl.with_suffix(".jsonl.tmp")
+    with tmp_out.open("w", encoding="utf-8") as fh:
+        for k in ordered_keys:
+            fh.write(json.dumps(merged[k]) + "\n")
+    tmp_out.replace(result_jsonl)
+    for sf in shard_files:
+        sf.unlink(missing_ok=True)
+
+    elapsed = time.perf_counter() - t0
+    return {
+        "run_id": run_id,
+        "condition": condition,
+        "result_file": str(result_jsonl),
+        "rollouts_done": len(ordered_keys),
+        "elapsed_sec": round(elapsed, 2),
+        "effective_seconds_per_rollout": round(elapsed / max(len(ordered_keys), 1), 3),
+        "num_workers": int(num_workers),
+    }
+
+
+def _cli() -> None:
+    import argparse
+
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--run-id", required=True)
+    ap.add_argument("--condition", required=True)
+    ap.add_argument("--checkpoint-dir", required=True)
+    ap.add_argument("--eval-poses-file", required=True)
+    ap.add_argument("--result-jsonl", required=True)
+    ap.add_argument("--existing-jsonl", default=None)
+    ap.add_argument("--repo-root", required=True)
+    ap.add_argument("--analysis-id", default=None)
+    ap.add_argument("--intervention", default="I0_none")
+    ap.add_argument("--intervention-target-key", default=None)
+    ap.add_argument("--pol-noise-mult", type=float, default=1.0)
+    ap.add_argument("--level", default=None)
+    ap.add_argument("--rollout-seed-offset", type=int, default=0)
+    ap.add_argument("--max-poses-per-mesh", type=int, default=None)
+    ap.add_argument("--export-videos-dir", default=None)
+    ap.add_argument("--max-videos", type=int, default=0)
+    ap.add_argument("--shard-index", type=int, default=0)
+    ap.add_argument("--num-shards", type=int, default=1)
+    args = ap.parse_args()
+
+    evaluate_adapter_run(
+        run_id=args.run_id,
+        condition=args.condition,
+        checkpoint_dir=args.checkpoint_dir,
+        eval_poses_file=Path(args.eval_poses_file),
+        result_jsonl=Path(args.result_jsonl),
+        existing_jsonl=Path(args.existing_jsonl) if args.existing_jsonl else None,
+        repo_root=Path(args.repo_root),
+        analysis_id=args.analysis_id,
+        intervention=args.intervention,
+        intervention_target_key=args.intervention_target_key,
+        pol_noise_mult=args.pol_noise_mult,
+        level=args.level,
+        rollout_seed_offset=args.rollout_seed_offset,
+        max_poses_per_mesh=args.max_poses_per_mesh,
+        export_videos_dir=Path(args.export_videos_dir) if args.export_videos_dir else None,
+        max_videos=args.max_videos,
+        shard_index=args.shard_index,
+        num_shards=args.num_shards,
+    )
+
+
+if __name__ == "__main__":
+    _cli()

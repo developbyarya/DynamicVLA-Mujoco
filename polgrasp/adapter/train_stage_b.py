@@ -252,6 +252,11 @@ def train_stage_b(
         torch.cuda.manual_seed_all(int(seed))
 
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    if torch.cuda.is_available():
+        torch.backends.cuda.matmul.allow_tf32 = True
+        torch.backends.cudnn.allow_tf32 = True
+        torch.backends.cudnn.benchmark = True
+        torch.set_float32_matmul_precision("high")
 
     # 1. Build LeRobotDataset STRICTLY filtered to the `train` split episodes (480 eps, zero val/test leakage!)
     ep_recs_all = [json.loads(ln) for ln in Path(episodes_jsonl).read_text(encoding="utf-8").splitlines() if ln.strip()]
@@ -327,14 +332,19 @@ def train_stage_b(
     # Separate parameter groups for expert (V1 lr) and adapter (adapter_lr)
     expert_params = [p for n, p in policy.base_policy.named_parameters() if p.requires_grad]
     adapter_params = [p for n, p in policy.pol_adapter.named_parameters() if p.requires_grad]
+    opt_kwargs: dict[str, Any] = dict(
+        betas=tuple(float(x) for x in sb["optimizer_betas"]),
+        eps=float(sb["optimizer_eps"]),
+        weight_decay=float(sb["optimizer_weight_decay"]),
+    )
+    if torch.cuda.is_available():
+        opt_kwargs["fused"] = True
     opt = torch.optim.AdamW(
         [
             {"params": expert_params, "lr": float(sb["expert_lr"])},
             {"params": adapter_params, "lr": float(sb["adapter_lr"])},
         ],
-        betas=tuple(float(x) for x in sb["optimizer_betas"]),
-        eps=float(sb["optimizer_eps"]),
-        weight_decay=float(sb["optimizer_weight_decay"]),
+        **opt_kwargs,
     )
 
     start_step = 0
@@ -350,8 +360,7 @@ def train_stage_b(
             start_step = int(tr_st["step"])
             print(f"[stage_b] Resumed cleanly at step {start_step}/{total_steps}", flush=True)
 
-    loader = DataLoader(
-        ds,
+    dl_kwargs: dict[str, Any] = dict(
         batch_size=batch_size,
         shuffle=True,
         num_workers=num_workers,
@@ -359,6 +368,9 @@ def train_stage_b(
         drop_last=True,
         persistent_workers=(num_workers > 0),
     )
+    if num_workers > 0:
+        dl_kwargs["prefetch_factor"] = 4
+    loader = DataLoader(ds, **dl_kwargs)
 
     drop_gen = torch.Generator()
     drop_gen.manual_seed(int(seed) * 1009 + start_step)
