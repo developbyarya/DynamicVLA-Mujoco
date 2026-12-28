@@ -1,0 +1,523 @@
+{
+  "worker": "vast-a100-80gb",
+  "gpu_info": "NVIDIA A100 80GB PCIe, 81920 MiB, 615.71.09",
+  "conditions": {
+    "A2": {
+      "train": {
+        "condition": "A2",
+        "seed": 0,
+        "steps": 12500,
+        "batch_size": 32,
+        "elapsed_sec": 5052.89,
+        "steps_per_sec": 2.474,
+        "peak_vram_gb": 7.318,
+        "final_metrics": {
+          "step": 12500,
+          "lr_expert": 6.68e-05,
+          "lr_adapter": 6.68e-05,
+          "steps_per_sec": 2.474,
+          "n_dropped": 4,
+          "n_aux_valid": 2,
+          "pol_token_norm": 0.0127,
+          "loss_fm": 0.02235,
+          "gate": -3e-05,
+          "gate_tanh": -3e-05,
+          "aux_total": 0.01484,
+          "aux_normal": 0.00346,
+          "aux_depth": 0.01052,
+          "aux_mask": 0.00048,
+          "aux_material": 0.00075,
+          "loss": 0.02383
+        },
+        "pretrained_dir": "/workspace/plane_out/stage_b/A2_s0/pretrained_model",
+        "drive_ckpt": "drive:mujoco_pol/plane/checkpoints/plane_A2_s0_pretrained.tar.zst"
+      },
+      "eval_meta": {
+        "run_id": "plane_A2_s0",
+        "condition": "A2",
+        "result_file": "/workspace/plane_out/results/plane_A2_s0.jsonl",
+        "rollouts_done": 300,
+        "elapsed_sec": 9004.4,
+        "effective_seconds_per_rollout": 30.015,
+        "num_workers": 8
+      },
+      "eval_stats": {
+        "n_total": 300,
+        "overall_success_rate": 0.2433,
+        "by_material": {
+          "matte": {
+            "n": 100,
+            "success_rate": 0.21,
+            "grasp_attempt_rate": 0.76,
+            "failures": {
+              "success": 21,
+              "miss": 18,
+              "slip": 55,
+              "collision": 0,
+              "timeout": 6
+            }
+          },
+          "metal": {
+            "n": 100,
+            "success_rate": 0.24,
+            "grasp_attempt_rate": 0.79,
+            "failures": {
+              "success": 24,
+              "miss": 17,
+              "slip": 55,
+              "collision": 0,
+              "timeout": 4
+            }
+          },
+          "glass": {
+            "n": 100,
+            "success_rate": 0.28,
+            "grasp_attempt_rate": 0.75,
+            "failures": {
+              "success": 28,
+              "miss": 22,
+              "slip": 47,
+              "collision": 0,
+              "timeout": 3
+            }
+          }
+        }
+      }
+    },
+    "A3": {
+      "train": {
+        "condition": "A3",
+        "seed": 0,
+        "steps": 12500,
+        "batch_size": 32,
+        "elapsed_sec": 5176.75,
+        "steps_per_sec": 2.415,
+        "peak_vram_gb": 7.306,
+        "final_metrics": {
+          "step": 12500,
+          "lr_expert": 6.68e-05,
+          "lr_adapter": 6.68e-05,
+          "steps_per_sec": 2.416,
+          "n_dropped": 4,
+          "n_aux_valid": 2,
+          "pol_token_norm": 0.01,
+          "loss_fm": 0.02186,
+          "gate": 1e-05,
+          "gate_tanh": 1e-05,
+          "aux_total": 0.01943,
+          "aux_normal": 0.0053,
+          "aux_depth": 0.01402,
+          "aux_mask": 0.0001,
+          "aux_material": 1e-05,
+          "loss": 0.0238
+        },
+        "pretrained_dir": "/workspace/plane_out/stage_b/A3_s0/pretrained_model",
+        "drive_ckpt": "drive:mujoco_pol/plane/checkpoints/plane_A3_s0_pretrained.tar.zst"
+      },
+      "eval_meta": {
+        "run_id": "plane_A3_s0",
+        "condition": "A3",
+        "result_file": "/workspace/plane_out/results/plane_A3_s0.jsonl",
+        "rollouts_done": 300,
+        "elapsed_sec": 673.48,
+        "effective_seconds_per_rollout": 2.245,
+        "num_workers": 8
+      },
+      "eval_stats": {
+        "n_total": 300,
+        "overall_success_rate": 0.26,
+        "by_material": {
+          "matte": {
+            "n": 100,
+            "success_rate": 0.24,
+            "grasp_attempt_rate": 0.74,
+            "failures": {
+              "success": 24,
+              "miss": 23,
+              "slip": 50,
+              "collision": 0,
+              "timeout": 3
+            }
+          },
+          "metal": {
+            "n": 100,
+            "success_rate": 0.3,
+            "grasp_attempt_rate": 0.73,
+            "failures": {
+              "success": 30,
+              "miss": 21,
+              "slip": 43,
+              "collision": 0,
+              "timeout": 6
+            }
+          },
+          "glass": {
+            "n": 100,
+            "success_rate": 0.24,
+            "grasp_attempt_rate": 0.72,
+            "failures": {
+              "success": 24,
+              "miss": 25,
+              "slip": 48,
+              "collision": 0,
+              "timeout": 3
+            }
+          }
+        }
+      }
+    },
+    "A4": {
+      "train": {
+        "condition": "A4",
+        "seed": 0,
+        "steps": 12500,
+        "batch_size": 32,
+        "elapsed_sec": 5268.99,
+        "steps_per_sec": 2.372,
+        "peak_vram_gb": 7.306,
+        "final_metrics": {
+          "step": 12500,
+          "lr_expert": 6.68e-05,
+          "lr_adapter": 6.68e-05,
+          "steps_per_sec": 2.373,
+          "n_dropped": 4,
+          "n_aux_valid": 2,
+          "pol_token_norm": 0.0125,
+          "loss_fm": 0.02111,
+          "gate": -3e-05,
+          "gate_tanh": -3e-05,
+          "aux_total": 0.63371,
+          "aux_normal": 0.14383,
+          "aux_depth": 0.06081,
+          "aux_mask": 0.38404,
+          "aux_material": 0.09006,
+          "loss": 0.08448
+        },
+        "pretrained_dir": "/workspace/plane_out/stage_b/A4_s0/pretrained_model",
+        "drive_ckpt": "drive:mujoco_pol/plane/checkpoints/plane_A4_s0_pretrained.tar.zst"
+      },
+      "eval_meta": {
+        "run_id": "plane_A4_s0",
+        "condition": "A4",
+        "result_file": "/workspace/plane_out/results/plane_A4_s0.jsonl",
+        "rollouts_done": 300,
+        "elapsed_sec": 451.27,
+        "effective_seconds_per_rollout": 1.504,
+        "num_workers": 8
+      },
+      "eval_stats": {
+        "n_total": 300,
+        "overall_success_rate": 0.25,
+        "by_material": {
+          "matte": {
+            "n": 100,
+            "success_rate": 0.24,
+            "grasp_attempt_rate": 0.76,
+            "failures": {
+              "success": 24,
+              "miss": 22,
+              "slip": 52,
+              "collision": 0,
+              "timeout": 2
+            }
+          },
+          "metal": {
+            "n": 100,
+            "success_rate": 0.25,
+            "grasp_attempt_rate": 0.71,
+            "failures": {
+              "success": 25,
+              "miss": 24,
+              "slip": 46,
+              "collision": 0,
+              "timeout": 5
+            }
+          },
+          "glass": {
+            "n": 100,
+            "success_rate": 0.26,
+            "grasp_attempt_rate": 0.73,
+            "failures": {
+              "success": 26,
+              "miss": 22,
+              "slip": 47,
+              "collision": 0,
+              "timeout": 5
+            }
+          }
+        }
+      }
+    }
+  },
+  "A1_reference": {
+    "n_total": 300,
+    "overall_success_rate": 0.26,
+    "by_material": {
+      "matte": {
+        "n": 100,
+        "success_rate": 0.34,
+        "grasp_attempt_rate": 0.79,
+        "failures": {
+          "success": 34,
+          "miss": 17,
+          "slip": 45,
+          "collision": 0,
+          "timeout": 4
+        }
+      },
+      "metal": {
+        "n": 100,
+        "success_rate": 0.26,
+        "grasp_attempt_rate": 0.77,
+        "failures": {
+          "success": 26,
+          "miss": 20,
+          "slip": 51,
+          "collision": 0,
+          "timeout": 3
+        }
+      },
+      "glass": {
+        "n": 100,
+        "success_rate": 0.18,
+        "grasp_attempt_rate": 0.76,
+        "failures": {
+          "success": 18,
+          "miss": 21,
+          "slip": 58,
+          "collision": 0,
+          "timeout": 3
+        }
+      }
+    }
+  },
+  "primary_tests_holm": [
+    {
+      "comparison": "A3 - A4",
+      "a": "A3",
+      "b": "A4",
+      "material": "glass",
+      "n_poses": 100,
+      "rate_a": 0.24,
+      "rate_b": 0.26,
+      "delta_pp": -2.0,
+      "ci95_lo_pp": -11.0,
+      "ci95_hi_pp": 7.0,
+      "p_raw": 0.7304,
+      "p_holm": 0.906,
+      "significant_holm": false
+    },
+    {
+      "comparison": "A3 - A4",
+      "a": "A3",
+      "b": "A4",
+      "material": "metal",
+      "n_poses": 100,
+      "rate_a": 0.3,
+      "rate_b": 0.25,
+      "delta_pp": 5.0,
+      "ci95_lo_pp": -4.0,
+      "ci95_hi_pp": 14.0,
+      "p_raw": 0.2962,
+      "p_holm": 0.8886,
+      "significant_holm": false
+    },
+    {
+      "comparison": "A3 - A2",
+      "a": "A3",
+      "b": "A2",
+      "material": "glass",
+      "n_poses": 100,
+      "rate_a": 0.24,
+      "rate_b": 0.28,
+      "delta_pp": -4.0,
+      "ci95_lo_pp": -13.0,
+      "ci95_hi_pp": 5.0,
+      "p_raw": 0.453,
+      "p_holm": 0.906,
+      "significant_holm": false
+    },
+    {
+      "comparison": "A3 - A2",
+      "a": "A3",
+      "b": "A2",
+      "material": "metal",
+      "n_poses": 100,
+      "rate_a": 0.3,
+      "rate_b": 0.24,
+      "delta_pp": 6.0,
+      "ci95_lo_pp": -1.0,
+      "ci95_hi_pp": 13.0,
+      "p_raw": 0.1326,
+      "p_holm": 0.5304,
+      "significant_holm": false
+    }
+  ],
+  "exploratory_comparisons": [
+    {
+      "comparison": "A2 - A1",
+      "a": "A2",
+      "b": "A1",
+      "material": "matte",
+      "n_poses": 100,
+      "rate_a": 0.21,
+      "rate_b": 0.34,
+      "delta_pp": -13.0,
+      "ci95_lo_pp": -23.0,
+      "ci95_hi_pp": -3.0,
+      "p_raw": 0.0196,
+      "p_holm": 0.2156,
+      "significant_holm": false
+    },
+    {
+      "comparison": "A2 - A1",
+      "a": "A2",
+      "b": "A1",
+      "material": "metal",
+      "n_poses": 100,
+      "rate_a": 0.24,
+      "rate_b": 0.26,
+      "delta_pp": -2.0,
+      "ci95_lo_pp": -12.0,
+      "ci95_hi_pp": 8.0,
+      "p_raw": 0.782,
+      "p_holm": 1.0,
+      "significant_holm": false
+    },
+    {
+      "comparison": "A2 - A1",
+      "a": "A2",
+      "b": "A1",
+      "material": "glass",
+      "n_poses": 100,
+      "rate_a": 0.28,
+      "rate_b": 0.18,
+      "delta_pp": 10.0,
+      "ci95_lo_pp": 0.0,
+      "ci95_hi_pp": 20.0,
+      "p_raw": 0.0722,
+      "p_holm": 0.722,
+      "significant_holm": false
+    },
+    {
+      "comparison": "A3 - A1",
+      "a": "A3",
+      "b": "A1",
+      "material": "matte",
+      "n_poses": 100,
+      "rate_a": 0.24,
+      "rate_b": 0.34,
+      "delta_pp": -10.0,
+      "ci95_lo_pp": -21.0,
+      "ci95_hi_pp": 1.0,
+      "p_raw": 0.092,
+      "p_holm": 0.828,
+      "significant_holm": false
+    },
+    {
+      "comparison": "A3 - A1",
+      "a": "A3",
+      "b": "A1",
+      "material": "metal",
+      "n_poses": 100,
+      "rate_a": 0.3,
+      "rate_b": 0.26,
+      "delta_pp": 4.0,
+      "ci95_lo_pp": -6.02,
+      "ci95_hi_pp": 14.0,
+      "p_raw": 0.5066,
+      "p_holm": 1.0,
+      "significant_holm": false
+    },
+    {
+      "comparison": "A3 - A1",
+      "a": "A3",
+      "b": "A1",
+      "material": "glass",
+      "n_poses": 100,
+      "rate_a": 0.24,
+      "rate_b": 0.18,
+      "delta_pp": 6.0,
+      "ci95_lo_pp": -5.0,
+      "ci95_hi_pp": 17.0,
+      "p_raw": 0.324,
+      "p_holm": 1.0,
+      "significant_holm": false
+    },
+    {
+      "comparison": "A4 - A1",
+      "a": "A4",
+      "b": "A1",
+      "material": "matte",
+      "n_poses": 100,
+      "rate_a": 0.24,
+      "rate_b": 0.34,
+      "delta_pp": -10.0,
+      "ci95_lo_pp": -21.0,
+      "ci95_hi_pp": 1.0,
+      "p_raw": 0.098,
+      "p_holm": 0.828,
+      "significant_holm": false
+    },
+    {
+      "comparison": "A4 - A1",
+      "a": "A4",
+      "b": "A1",
+      "material": "metal",
+      "n_poses": 100,
+      "rate_a": 0.25,
+      "rate_b": 0.26,
+      "delta_pp": -1.0,
+      "ci95_lo_pp": -11.0,
+      "ci95_hi_pp": 10.0,
+      "p_raw": 0.9272,
+      "p_holm": 1.0,
+      "significant_holm": false
+    },
+    {
+      "comparison": "A4 - A1",
+      "a": "A4",
+      "b": "A1",
+      "material": "glass",
+      "n_poses": 100,
+      "rate_a": 0.26,
+      "rate_b": 0.18,
+      "delta_pp": 8.0,
+      "ci95_lo_pp": -3.0,
+      "ci95_hi_pp": 19.0,
+      "p_raw": 0.1874,
+      "p_holm": 1.0,
+      "significant_holm": false
+    },
+    {
+      "comparison": "A3 - A4",
+      "a": "A3",
+      "b": "A4",
+      "material": "matte",
+      "n_poses": 100,
+      "rate_a": 0.24,
+      "rate_b": 0.24,
+      "delta_pp": 0.0,
+      "ci95_lo_pp": -8.0,
+      "ci95_hi_pp": 8.0,
+      "p_raw": 1.0,
+      "p_holm": 1.0,
+      "significant_holm": false
+    },
+    {
+      "comparison": "A3 - A2",
+      "a": "A3",
+      "b": "A2",
+      "material": "matte",
+      "n_poses": 100,
+      "rate_a": 0.24,
+      "rate_b": 0.21,
+      "delta_pp": 3.0,
+      "ci95_lo_pp": -6.0,
+      "ci95_hi_pp": 12.0,
+      "p_raw": 0.5828,
+      "p_holm": 1.0,
+      "significant_holm": false
+    }
+  ]
+}
