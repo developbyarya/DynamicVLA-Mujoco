@@ -567,6 +567,10 @@ def evaluate_adapter_run_parallel(
     env["PYTHONPATH"] = f"{repo_root}:{env.get('PYTHONPATH', '')}".rstrip(":")
     env["MUJOCO_GL"] = "egl"
     env["PYOPENGL_PLATFORM"] = "egl"
+    env["TOKENIZERS_PARALLELISM"] = "false"
+    env["OMP_NUM_THREADS"] = "2"
+    env["OPENBLAS_NUM_THREADS"] = "2"
+    env["MKL_NUM_THREADS"] = "2"
 
     for s_idx in range(int(num_workers)):
         sf = result_jsonl.with_name(f"{result_jsonl.stem}.shard{s_idx}.jsonl")
@@ -638,6 +642,26 @@ def evaluate_adapter_run_parallel(
 
 def _cli() -> None:
     import argparse
+    import os
+
+    # Prevent Rust tokenizers / OpenMP / OpenBLAS thread thrashing when running multi-shard parallel eval
+    os.environ["TOKENIZERS_PARALLELISM"] = "false"
+    os.environ["OMP_NUM_THREADS"] = "2"
+    os.environ["OPENBLAS_NUM_THREADS"] = "2"
+    os.environ["MKL_NUM_THREADS"] = "2"
+    try:
+        import torch
+
+        torch.set_num_threads(2)
+        torch.set_num_interop_threads(1)
+    except Exception:
+        pass
+    try:
+        from threadpoolctl import threadpool_limits
+
+        threadpool_limits(limits=2)
+    except Exception:
+        pass
 
     ap = argparse.ArgumentParser()
     ap.add_argument("--run-id", required=True)
