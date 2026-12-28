@@ -1,0 +1,61 @@
+{
+  "worker": "vast-a100-80gb",
+  "gpu_info": "NVIDIA A100 80GB PCIe, 81920 MiB, 615.71.09",
+  "unit_tests_passed": true,
+  "smoke_train": {
+    "condition": "A3",
+    "seed": 0,
+    "steps": 200,
+    "batch_size": 32,
+    "elapsed_sec": 108.78,
+    "steps_per_sec": 1.839,
+    "peak_vram_gb": 10.731,
+    "final_metrics": {
+      "step": 200,
+      "lr_expert": 2e-05,
+      "lr_adapter": 2e-05,
+      "steps_per_sec": 1.856,
+      "n_dropped": 12,
+      "n_aux_valid": 6,
+      "pol_token_norm": 0.0156,
+      "loss_fm": 0.62055,
+      "gate": 5e-05,
+      "gate_tanh": 5e-05,
+      "aux_total": 0.02729,
+      "aux_normal": 0.01206,
+      "aux_depth": 0.01122,
+      "aux_mask": 0.00285,
+      "aux_material": 0.00231,
+      "loss": 0.62328
+    },
+    "pretrained_dir": "/workspace/plane_out/t4_smoke_A3/pretrained_model",
+    "pretrained_size_mb": 869.86
+  },
+  "profiler_nw16": {
+    "mean_dl_ms": 0.21,
+    "mean_pre_ms": 4.73,
+    "mean_gpu_ms": 836.23,
+    "steady_steps_per_sec": 1.189
+  },
+  "smoke_eval_12ro_4w": {
+    "run_id": "plane_t4_smoke_A3",
+    "condition": "A3",
+    "result_file": "/workspace/plane_out/t4_smoke_A3/smoke_eval_12ro.jsonl",
+    "rollouts_done": 12,
+    "elapsed_sec": 107.06,
+    "effective_seconds_per_rollout": 8.921,
+    "num_workers": 4
+  },
+  "m6_smoke": {
+    "gate": 4.4e-05,
+    "gate_tanh": 4.4e-05,
+    "pol_token_norm": 0.0186,
+    "expert_pol_attn_mass": 0.20708,
+    "expert_img_attn_mass": 0.478529,
+    "expert_prefix_attn_mass": 0.808617,
+    "pol_share_of_visual_attn": 0.302039,
+    "pol_per_token_vs_img_per_token": 5.1929
+  },
+  "projected_12500_steps_min": 175.22,
+  "projected_300_rollouts_4w_min": 44.6
+}
