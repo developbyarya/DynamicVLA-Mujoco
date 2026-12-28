@@ -260,11 +260,15 @@ def train_stage_b(
 
     # 1. Build LeRobotDataset STRICTLY filtered to the `train` split episodes (480 eps, zero val/test leakage!)
     ep_recs_all = [json.loads(ln) for ln in Path(episodes_jsonl).read_text(encoding="utf-8").splitlines() if ln.strip()]
+    splits_path = Path(episodes_jsonl).parent / "splits.json"
+    splits_obj = json.loads(splits_path.read_text(encoding="utf-8"))
+    train_seeds = {int(s) for s in splits_obj["all_seeds"]["train"]}
+    non_train_seeds = {int(s) for sp in ("val", "test") for s in splits_obj["all_seeds"][sp]}
     if train_episode_ids is None:
-        train_ep_ids = sorted(int(r["episode_id"]) for r in ep_recs_all if str(r["split"]) == "train")
+        train_ep_ids = sorted(int(r["episode_id"]) for r in ep_recs_all if int(r["seed"]) in train_seeds)
     else:
         train_ep_ids = sorted(int(e) for e in train_episode_ids)
-    non_train_ids = {int(r["episode_id"]) for r in ep_recs_all if str(r["split"]) != "train"}
+    non_train_ids = {int(r["episode_id"]) for r in ep_recs_all if int(r["seed"]) in non_train_seeds}
     assert len(train_ep_ids) > 0, "Empty train_episode_ids!"
     assert not (set(train_ep_ids) & non_train_ids), "CRITICAL LEAKAGE: non-train episode in train_episode_ids!"
 
