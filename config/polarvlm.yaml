@@ -1,0 +1,122 @@
+# Frozen Plan F (PolarVLM-style Dual-SigLIP Branch for SmolVLA) configuration — written BEFORE running F2–F4.
+# NEVER modify values after viewing test results. All deviations must be logged in reports/polarvlm/.
+version: 1
+frozen_stage: T0_T1_pre_execution
+frozen_date: "2026-12-28"
+dataset_sha256: 9fc388424238c5a731d4195ff2a0ff33b683fe43df01fac91963b2aead1dddc5
+
+worker:
+  name: vast-a100-80gb
+  gpu: "NVIDIA A100 80GB PCIe"
+  dtype: bfloat16
+  mujoco_gl: egl
+  eval_parallel_workers: 8
+  train_num_workers: 12
+
+base_policy:
+  # Identical to frozen Plan C V1 & Plan E — NEVER unfreeze RGB SigLIP or VLM text_model
+  policy_path: lerobot/smolvla_base
+  freeze_vision_encoder: true
+  train_expert_only: true
+  train_state_proj: true
+  chunk_size: 50
+  n_action_steps: 50
+  instruction: "pick up the object"
+  camera_map:
+    camera1: observation.images.wrist_rgb
+    camera2: observation.images.polar_rgb
+    camera3: observation.images.global_rgb
+  polar_batch_key: observation.images.polar_pol_branch
+
+polar_branch:
+  # PolarVLM-inspired separate vision encoder initialized as a copy of pretrained SigLIP + connector
+  image_size: [512, 512]          # Resize 240x320 keeping aspect ratio, padded with exact 0.0 AFTER scaling
+  # Scaling of prod_v2 polar_pol [DoLP, 0.5*sin2t+0.5, 0.5*cos2t+0.5] in [0,1]:
+  #   ch0 (DoLP): kept in [0, 1] (zero-padded outside aspect-ratio box)
+  #   ch1 (sin2t): mapped to [-1, +1] via 2*x - 1 (zero-padded to exact 0.0)
+  #   ch2 (cos2t): mapped to [-1, +1] via 2*x - 1 (zero-padded to exact 0.0)
+  channel_scaling: "dolp_01_sincos_pm1_zero_pad"
+  num_tokens: 64                  # Matches SigLIP + pixel-shuffle connector output (64 x 960)
+  vlm_hidden_size: 960
+  post_norm: layernorm            # LayerNorm(960) + learnable scalar scale calibrated to RGB token RMS
+  calibrate_scale_batches: 1
+  prefix_att_mask_val: 0          # Same attention block as RGB SigLIP image tokens
+  gradient_checkpointing: false   # A100 80GB fits bs=32 comfortably; enable on 24GB GPUs
+  lora:
+    r: 16
+    alpha: 32.0
+    dropout: 0.05
+    target_modules: ["q_proj", "k_proj", "v_proj", "out_proj"]  # Verified from SmolVLMVisionConfig
+
+conditions:
+  F1:
+    role: v1_rgb_baseline
+    new_run: false
+    checkpoint: "drive:mujoco_pol/planc/checkpoints/smolvla_V1_s0_pretrained.tar.zst"
+    eval_jsonl: "reports/vla/results_s0/smolvla_V1_s0.jsonl"
+  F2:
+    role: shared_frozen_siglip_4th_camera
+    mode: shared_4th_cam
+    shuffle_pol: false
+    stage1_steps: 12500           # Single stage (shared SigLIP stays frozen; tests 4th-cam slot vs slot-swap V3a)
+    stage2_steps: 0
+  F3:
+    role: separate_polar_siglip_branch_main
+    mode: separate_branch
+    shuffle_pol: false
+    stage1_steps: 4000            # Train patch_embed, pos_embed, connector, norm, scale + expert
+    stage2_steps: 8500            # Freeze patch/pos; train LoRA on attention + connector, norm, scale + expert
+  F4:
+    role: separate_polar_siglip_shuffled_control
+    mode: separate_branch
+    shuffle_pol: true             # Fixed per-mesh pose-seed derangement (seed=20261222) in train & eval
+    stage1_steps: 4000
+    stage2_steps: 8500
+
+shuffle_control:
+  mapping_seed: 20261222
+  per_mesh_derangement: true
+  exclude_same_pose_seed: true
+
+training:
+  # Total step budget (12,500 steps), batch size (32), dtype (bf16), seed (0) match Plan C V1 & Plan E
+  batch_size: 32
+  total_steps: 12500
+  save_freq: 2500
+  keep_last_ckpts: 2
+  dtype: bfloat16
+  expert_lr: 1.0e-4
+  branch_lr_stage1: 1.0e-4
+  branch_lr_stage2: 5.0e-5        # Conservative LR for Stage 2 LoRA + connector to avoid T8a feature collapse
+  optimizer_betas: [0.9, 0.95]
+  optimizer_eps: 1.0e-8
+  optimizer_weight_decay: 1.0e-10
+  grad_clip_norm: 10.0
+  scheduler_warmup_steps: 1000
+  scheduler_decay_steps: 30000
+  scheduler_decay_lr: 2.5e-6
+  p_drop_polar_rgb: 0.30          # Neutral dropout (0.5 -> 0.0 after img*2-1) on camera2 (polar_rgb) ONLY
+  seed: 0
+  smoke_steps: 100                # T2 smoke test (50 Stage 1 + 50 Stage 2) for exact st/s and VRAM
+
+evaluation:
+  eval_poses_file: "drive:mujoco_pol/planb/eval_poses.json"
+  materials: ["matte", "metal", "glass"]
+  full_rollouts: 300              # 50 poses/mesh x 2 meshes x 3 materials
+  analysis_rollouts: 150
+  bootstrap_resamples: 10000
+  bootstrap_seed: 42
+  primary_tests:
+    # 4 Holm-Bonferroni corrected primary tests (alpha = 0.05)
+    correction: holm
+    alpha: 0.05
+    comparisons:
+      - {a: F3, b: F2, material: glass}
+      - {a: F3, b: F2, material: metal}
+      - {a: F3, b: F4, material: glass}
+      - {a: F3, b: F4, material: metal}
+  reading_rules:
+    branch_beats_shared: "F3 > F2 on glass or metal (Holm-corrected) AND F3 > F4"
+    shared_4th_cam_enough: "F2 > F1 on glass/metal without F3 > F2 (proves Plan C V3a failed due to slot-swap)"
+    capacity_or_dropout_artifact: "F4 >= F3 or matte collapse > 10 pp under I1 shuffle"
+    i1_reliance: "I1 shuffle on F3 polar branch lowers glass or metal with 95% CI excluding 0, while matching I1 on F4 does not"
