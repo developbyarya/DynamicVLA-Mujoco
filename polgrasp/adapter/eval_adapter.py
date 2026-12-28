@@ -129,7 +129,7 @@ def run_single_adapter_rollout(
 ) -> dict[str, Any]:
     """Execute one closed-loop rollout of `SmolVLAPolAdapterPolicy` in `PolSimEnv`."""
     import torch
-    from pol_proxy import PolarimetricConfig
+    from polgrasp.analysis.m3_dose_response import make_scaled_dofp_params
 
     policy, preprocessor, postprocessor, device = bundle
     torch.manual_seed(int(rollout_seed))
@@ -143,16 +143,9 @@ def run_single_adapter_rollout(
     init_z = float(env.get_object_pose()[0][2])
 
     # Optional M3a test-time polarization sensor noise scaling (never mutates env permanently)
-    orig_pol_cfg = getattr(env, "pol_cfg", None)
-    if float(pol_noise_mult) != 1.0 and orig_pol_cfg is not None:
-        base_read = float(getattr(orig_pol_cfg, "read_noise", 0.008))
-        base_shot = float(getattr(orig_pol_cfg, "shot_noise_scale", 0.015))
-        scaled_cfg = PolarimetricConfig(
-            read_noise=base_read * float(pol_noise_mult),
-            shot_noise_scale=base_shot * float(pol_noise_mult),
-            enable_noise=(float(pol_noise_mult) > 0.0),
-        )
-        env.pol_cfg = scaled_cfg
+    orig_dofp_params = dict(env.dofp_params) if hasattr(env, "dofp_params") else None
+    if float(pol_noise_mult) != 1.0 and orig_dofp_params is not None:
+        env.dofp_params = make_scaled_dofp_params(orig_dofp_params, float(pol_noise_mult))
 
     hold_steps_req = max(1, int(round(hold_duration_s * env.pol_fps)))
     consec_hold = 0
@@ -239,8 +232,8 @@ def run_single_adapter_rollout(
             else:
                 consec_hold = 0
     finally:
-        if orig_pol_cfg is not None:
-            env.pol_cfg = orig_pol_cfg
+        if orig_dofp_params is not None:
+            env.dofp_params = orig_dofp_params
 
     success = time_to_success is not None
     if success:
