@@ -1,0 +1,39 @@
+{
+  "worker": "vast-a100-80gb",
+  "gpu_info": "NVIDIA A100 80GB PCIe, 81920 MiB, 615.71.09",
+  "unit_tests_passed": true,
+  "unit_tests_sec": 22.14,
+  "smoke_train_100st": {
+    "condition": "F3",
+    "mode": "separate_branch",
+    "seed": 0,
+    "stage1_steps": 50,
+    "stage2_steps": 50,
+    "total_steps": 100,
+    "batch_size": 32,
+    "calibrated_scale_init": 151.5469,
+    "elapsed_sec": 72.98,
+    "steps_per_sec": 1.37,
+    "peak_vram_gb": 18.173,
+    "final_metrics": {
+      "step": 100,
+      "stage": 2,
+      "lr_expert": 1e-05,
+      "lr_branch": 5e-06,
+      "steps_per_sec": 1.395,
+      "n_dropped": 9,
+      "loss": 1.09944,
+      "scale": 151.5469
+    },
+    "pretrained_dir": "/workspace/planf_out/t2_smoke_F3/pretrained_model"
+  },
+  "smoke_eval_12ro_4w": {
+    "run_id": "planf_t2_smoke_F3",
+    "condition": "F3",
+    "result_file": "/workspace/planf_out/t2_smoke_F3/smoke_eval_12ro.jsonl",
+    "rollouts_done": 12,
+    "elapsed_sec": 109.37,
+    "effective_seconds_per_rollout": 9.114,
+    "num_workers": 4
+  }
+}
