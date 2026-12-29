@@ -418,6 +418,7 @@ def evaluate_polarvlm_run_parallel(
     level: str | float | None = None,
     rollout_seed_offset: int = 0,
     max_poses_per_mesh: int | None = None,
+    shuffle_mapping_seed: int = PLAN_E_SHUFFLE_SEED,
     export_videos_dir: Path | None = None,
     max_videos: int = 6,
 ) -> dict[str, Any]:
@@ -436,6 +437,7 @@ def evaluate_polarvlm_run_parallel(
             level=level,
             rollout_seed_offset=rollout_seed_offset,
             max_poses_per_mesh=max_poses_per_mesh,
+            shuffle_mapping_seed=shuffle_mapping_seed,
             export_videos_dir=export_videos_dir,
             max_videos=max_videos,
         )
@@ -469,6 +471,7 @@ def evaluate_polarvlm_run_parallel(
             "--intervention", str(intervention),
             "--pol-noise-mult", str(pol_noise_mult),
             "--rollout-seed-offset", str(rollout_seed_offset),
+            "--shuffle-mapping-seed", str(int(shuffle_mapping_seed)),
             "--shard-index", str(s_idx),
             "--num-shards", str(int(num_workers)),
         ]
@@ -552,6 +555,7 @@ def _cli() -> None:
     ap.add_argument("--pol-noise-mult", type=float, default=1.0)
     ap.add_argument("--level", default=None)
     ap.add_argument("--rollout-seed-offset", type=int, default=0)
+    ap.add_argument("--shuffle-mapping-seed", type=int, default=PLAN_E_SHUFFLE_SEED)
     ap.add_argument("--max-poses-per-mesh", type=int, default=None)
     ap.add_argument("--export-videos-dir", default=None)
     ap.add_argument("--max-videos", type=int, default=0)
@@ -573,6 +577,7 @@ def _cli() -> None:
         pol_noise_mult=args.pol_noise_mult,
         level=args.level,
         rollout_seed_offset=args.rollout_seed_offset,
+        shuffle_mapping_seed=args.shuffle_mapping_seed,
         max_poses_per_mesh=args.max_poses_per_mesh,
         export_videos_dir=Path(args.export_videos_dir) if args.export_videos_dir else None,
         max_videos=args.max_videos,
